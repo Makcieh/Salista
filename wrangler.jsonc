@@ -16,14 +16,15 @@
     {
       "binding": "DB",
       "database_name": "salista-db",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "7b98900a-3747-4d9e-b7a2-2ff98985aabf",
       "migrations_dir": "migrations"
     }
-  ],
-  "r2_buckets": [
-    {
-      "binding": "PHOTOS",
-      "bucket_name": "salista-photos"
-    }
   ]
+  // Optional: enable R2 in Cloudflare Dashboard, create 'salista-photos', then uncomment:
+  // "r2_buckets": [
+  //   {
+  //     "binding": "PHOTOS",
+  //     "bucket_name": "salista-photos"
+  //   }
+  // ]
 }

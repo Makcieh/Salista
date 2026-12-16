@@ -307,7 +307,7 @@ app.get('/api/health', async (c) => {
     ok: row?.ok === 1,
     runtime: 'cloudflare-workers',
     database: 'd1',
-    storage: 'r2',
+    storage: c.env.PHOTOS ? 'r2' : 'd1-inline',
   });
 });
 
@@ -477,6 +477,12 @@ app.post('/api/photos', async (c) => {
       if (!file || typeof file === 'string') {
         return c.json({ error: 'Missing file upload' }, 400);
       }
+      if (!c.env.PHOTOS) {
+        return c.json(
+          { error: 'R2 bucket not enabled yet; upload as base64 JSON.' },
+          503,
+        );
+      }
       const photoUrl = await storeRawFileInR2(c.env.PHOTOS, user.id, file);
       return c.json({ photoUrl }, 201);
     }
@@ -501,6 +507,9 @@ app.post('/api/photos', async (c) => {
 
 // R2 Photo Serving
 app.get('/api/photos/:userId/:filename', async (c) => {
+  if (!c.env.PHOTOS) {
+    return c.notFound();
+  }
   const userId = c.req.param('userId');
   const filename = c.req.param('filename');
   const key = `photos/${userId}/${filename}`;
