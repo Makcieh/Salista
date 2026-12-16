@@ -5,6 +5,7 @@ import type {
   MovieItem,
   SalistaState,
   SeriesItem,
+  WatcherType,
 } from '../types/media';
 
 export interface ApiResult<T> {
@@ -74,6 +75,26 @@ export const salistaApi = {
 
   getTrendingCatalog: () =>
     request<{ results: CatalogSearchItem[] }>('/api/catalog/trending'),
+
+  getVibeSuggestions: (vibe: WatcherType) =>
+    request<{
+      results: (CatalogSearchItem & { kicker: string; tagline: string })[];
+      vibe: WatcherType;
+    }>(`/api/catalog/suggestions?vibe=${encodeURIComponent(vibe)}`),
+
+  updateProfile: (payload: {
+    name?: string;
+    handle?: string;
+    bio?: string;
+    avatarUrl?: string;
+    watcherType?: WatcherType;
+    autoHideFiller?: boolean;
+    saveWatchLocation?: boolean;
+  }) =>
+    request<{ state: SalistaState }>('/api/profile', {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
 
   getCatalogMovie: (id: string) =>
     request<{ movie: MovieItem }>(`/api/catalog/movie/${encodeURIComponent(id)}`),
@@ -192,6 +213,24 @@ export const salistaApi = {
     request<{ state: SalistaState }>(
       `/api/series/${encodeURIComponent(seriesId)}/status`,
       { method: 'PATCH' },
+    ),
+
+  removeSeries: (seriesId: string) =>
+    request<{ state: SalistaState }>(
+      `/api/series/${encodeURIComponent(seriesId)}`,
+      { method: 'DELETE' },
+    ),
+
+  removeMovie: (movieId: string) =>
+    request<{ state: SalistaState }>(
+      `/api/movies/${encodeURIComponent(movieId)}`,
+      { method: 'DELETE' },
+    ),
+
+  removeMemory: (memoryId: string) =>
+    request<{ state: SalistaState }>(
+      `/api/memories/${encodeURIComponent(memoryId)}`,
+      { method: 'DELETE' },
     ),
 
   addToWatchlist: (payload: {

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Camera, MapPin, Star } from 'lucide-react';
+import { Camera, MapPin, Star, Trash2 } from 'lucide-react';
 import { BackButton } from '../components/BackButton';
 import { MediaImage } from '../components/MediaImage';
 import { MobileShell } from '../components/MobileShell';
@@ -8,7 +8,7 @@ import { useSalista } from '../store/SalistaContext';
 
 export function TimelinePage() {
   const navigate = useNavigate();
-  const { state } = useSalista();
+  const { state, removeMemory } = useSalista();
   const [selectedMonth, setSelectedMonth] = useState<string>('All Memories');
 
   const months = useMemo(() => {
@@ -101,8 +101,17 @@ export function TimelinePage() {
               return (
                 <article
                   key={mem.id}
-                  className="overflow-hidden rounded-2xl bg-[#171C22] border border-[#334155]/65 shadow-lg"
+                  className="relative overflow-hidden rounded-2xl bg-[#171C22] border border-[#334155]/65 shadow-lg"
                 >
+                  <button
+                    type="button"
+                    onClick={() => removeMemory(mem.id)}
+                    aria-label={`Delete memory for ${mem.title}`}
+                    title="Delete watch memory"
+                    className="absolute left-3 top-3 z-20 flex h-8 w-8 items-center justify-center rounded-full bg-[#0A0F14]/80 border border-white/15 text-[#CBD5E1] hover:text-[#FFB4AB] backdrop-blur-md transition active:scale-95"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
                   <Link to={targetUrl} className="block group">
                     <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#0A0F14]">
                       <MediaImage

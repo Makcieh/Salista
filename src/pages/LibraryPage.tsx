@@ -38,7 +38,11 @@ export function LibraryPage() {
             </p>
           </div>
 
-          <div className="h-11 w-11 shrink-0 overflow-hidden rounded-full border border-[#FFC174]/45 bg-[#3B2E1F] flex items-center justify-center font-display text-sm text-[#FFC174]">
+          <Link
+            to="/profile"
+            aria-label="Open watcher profile"
+            className="h-11 w-11 shrink-0 overflow-hidden rounded-full ring-2 ring-[#F59E0B]/70 bg-[#3B2E1F] flex items-center justify-center font-display text-sm text-[#FFC174] transition hover:ring-[#FFC174]"
+          >
             {state.user.avatarUrl ? (
               <MediaImage
                 src={state.user.avatarUrl}
@@ -48,7 +52,7 @@ export function LibraryPage() {
             ) : (
               userInitial
             )}
-          </div>
+          </Link>
         </header>
 
         {/* High-Contrast 2-Column Bento Grid */}

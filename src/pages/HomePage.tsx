@@ -60,7 +60,7 @@ export function HomePage() {
       <div className="animate-salista-enter px-5 pt-5 space-y-6">
         {/* Top Header */}
         <header className="flex items-center justify-between gap-3">
-          <Link to="/library" className="flex items-center gap-3 min-w-0 group">
+          <Link to="/profile" className="flex items-center gap-3 min-w-0 group">
             <div className="h-10 w-10 shrink-0 overflow-hidden rounded-full border border-[#FFC174]/45 bg-[#3B2E1F] flex items-center justify-center font-display text-sm text-[#FFC174]">
               {state.user.avatarUrl ? (
                 <MediaImage

@@ -8,6 +8,7 @@ import type {
   MovieItem,
   SalistaState,
   SeriesItem,
+  WatcherType,
   WatchMemory,
   WatchlistEntry,
 } from '../src/types/media';
@@ -24,6 +25,7 @@ import {
   getTmdbMovieDetail,
   getTrendingCatalog,
   getTvMazeGuide,
+  getVibeSuggestions,
   searchCatalog,
 } from './catalog';
 import { createSessionToken, hashPassword, verifyPassword } from './crypto';
@@ -86,13 +88,11 @@ async function createSession(
   setSessionCookie(c, token);
 }
 
+const USER_SELECT_COLS = `id, name, handle, bio, email, avatar_url, watcher_type, auto_hide_filler, save_watch_location, created_at, total_movies_offset, total_photos_offset, total_series_offset, total_plot_eps_offset`;
+
 async function ensureGuestUser(db: D1Database): Promise<SessionUserRow> {
   const existing = await db
-    .prepare(
-      `SELECT id, name, email, avatar_url, total_movies_offset, total_photos_offset,
-              total_series_offset, total_plot_eps_offset
-       FROM users WHERE email = ?`,
-    )
+    .prepare(`SELECT ${USER_SELECT_COLS} FROM users WHERE email = ?`)
     .bind(GUEST_EMAIL)
     .first<SessionUserRow>();
 
@@ -103,19 +103,16 @@ async function ensureGuestUser(db: D1Database): Promise<SessionUserRow> {
   await db
     .prepare(
       `INSERT OR IGNORE INTO users (
-        id, name, email, password_hash, avatar_url,
+        id, name, handle, bio, email, password_hash, avatar_url,
+        watcher_type, auto_hide_filler, save_watch_location,
         total_movies_offset, total_photos_offset, total_series_offset, total_plot_eps_offset, created_at
-      ) VALUES (?, ?, ?, ?, ?, 0, 0, 0, 0, ?)`,
+      ) VALUES (?, ?, ?, '', ?, ?, '', 'plot', 0, 1, 0, 0, 0, 0, ?)`,
     )
-    .bind(userId, 'Cinema Fan', GUEST_EMAIL, passwordHash, '', Date.now())
+    .bind(userId, 'Cinema Fan', 'cinemafan', GUEST_EMAIL, passwordHash, Date.now())
     .run();
 
   const created = await db
-    .prepare(
-      `SELECT id, name, email, avatar_url, total_movies_offset, total_photos_offset,
-              total_series_offset, total_plot_eps_offset
-       FROM users WHERE id = ?`,
-    )
+    .prepare(`SELECT ${USER_SELECT_COLS} FROM users WHERE id = ?`)
     .bind(userId)
     .first<SessionUserRow>();
 
@@ -130,8 +127,9 @@ async function getAuthenticatedUser(
   if (!token) return null;
 
   const row = await c.env.DB.prepare(
-    `SELECT u.id, u.name, u.email, u.avatar_url, u.total_movies_offset,
-            u.total_photos_offset, u.total_series_offset, u.total_plot_eps_offset
+    `SELECT u.id, u.name, u.handle, u.bio, u.email, u.avatar_url,
+            u.watcher_type, u.auto_hide_filler, u.save_watch_location, u.created_at,
+            u.total_movies_offset, u.total_photos_offset, u.total_series_offset, u.total_plot_eps_offset
      FROM sessions s
      INNER JOIN users u ON u.id = s.user_id
      WHERE s.token = ? AND s.expires_at > ?`,
@@ -279,11 +277,29 @@ async function loadUserState(
     posterUrl: String(r.poster_url),
   }));
 
+  const defaultHandle = user.name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '')
+    .slice(0, 20) || 'watcher';
+  const createdYear = user.created_at
+    ? String(new Date(user.created_at).getFullYear())
+    : String(new Date().getFullYear());
+  const rawVibe = (user.watcher_type || 'plot') as WatcherType;
+  const watcherType: WatcherType = ['horror', 'chill', 'plot', 'scifi', 'binge'].includes(rawVibe)
+    ? rawVibe
+    : 'plot';
+
   return {
     user: {
       name: user.name,
+      handle: (user.handle || '').trim() || defaultHandle,
+      bio: user.bio || '',
       email: user.email === GUEST_EMAIL ? '' : user.email,
       avatarUrl: user.avatar_url,
+      memberSince: createdYear,
+      watcherType,
+      autoHideFiller: Number(user.auto_hide_filler ?? 0) === 1,
+      saveWatchLocation: Number(user.save_watch_location ?? 1) === 1,
       isAuthenticated,
       totalMoviesOffset: 0,
       totalPhotosOffset: 0,
@@ -411,6 +427,15 @@ app.get('/api/catalog/search', async (c) => {
 app.get('/api/catalog/trending', async (c) => {
   const results = await getTrendingCatalog(c.env.TMDB_API_KEY);
   return c.json({ results });
+});
+
+app.get('/api/catalog/suggestions', async (c) => {
+  const raw = (c.req.query('vibe') || 'plot').toLowerCase();
+  const vibe: WatcherType = ['horror', 'chill', 'plot', 'scifi', 'binge'].includes(raw)
+    ? (raw as WatcherType)
+    : 'plot';
+  const results = await getVibeSuggestions(vibe, c.env.TMDB_API_KEY);
+  return c.json({ results, vibe });
 });
 
 app.get('/api/catalog/movie/:id', async (c) => {
@@ -642,9 +667,7 @@ app.post('/api/auth/signup', async (c) => {
   await createSession(c, userId);
 
   const user = await c.env.DB.prepare(
-    `SELECT id, name, email, avatar_url, total_movies_offset, total_photos_offset,
-            total_series_offset, total_plot_eps_offset
-     FROM users WHERE id = ?`,
+    `SELECT ${USER_SELECT_COLS} FROM users WHERE id = ?`,
   )
     .bind(userId)
     .first<SessionUserRow>();
@@ -660,9 +683,7 @@ app.post('/api/auth/signin', async (c) => {
   const password = body.password ?? '';
 
   const user = await c.env.DB.prepare(
-    `SELECT id, name, email, password_hash, avatar_url, total_movies_offset,
-            total_photos_offset, total_series_offset, total_plot_eps_offset
-     FROM users WHERE email = ?`,
+    `SELECT ${USER_SELECT_COLS}, password_hash FROM users WHERE email = ?`,
   )
     .bind(email)
     .first<SessionUserRow & { password_hash: string }>();
@@ -702,6 +723,91 @@ app.post('/api/auth/forgot-password', async (c) => {
     ok: true,
     message: `If an account exists for ${email}, a reset link has been queued.`,
   });
+});
+
+// Update Watcher Profile (name, handle, bio, avatar, watcher type, preferences)
+app.patch('/api/profile', async (c) => {
+  const user = await requireActiveUser(c);
+  const body = await c.req.json<{
+    name?: string;
+    handle?: string;
+    bio?: string;
+    avatarUrl?: string;
+    watcherType?: WatcherType;
+    autoHideFiller?: boolean;
+    saveWatchLocation?: boolean;
+  }>();
+
+  const nextName =
+    typeof body.name === 'string' && body.name.trim()
+      ? body.name.trim().slice(0, 48)
+      : user.name;
+  const nextHandle =
+    typeof body.handle === 'string'
+      ? body.handle
+          .trim()
+          .replace(/^@+/, '')
+          .replace(/[^a-zA-Z0-9._-]/g, '')
+          .toLowerCase()
+          .slice(0, 24)
+      : user.handle || '';
+  const nextBio =
+    typeof body.bio === 'string' ? body.bio.trim().slice(0, 140) : user.bio || '';
+
+  let nextAvatar = user.avatar_url;
+  if (typeof body.avatarUrl === 'string') {
+    nextAvatar = body.avatarUrl
+      ? await maybeStorePhotoInR2(c.env.PHOTOS, user.id, body.avatarUrl)
+      : '';
+  }
+
+  const nextVibe =
+    body.watcherType &&
+    ['horror', 'chill', 'plot', 'scifi', 'binge'].includes(body.watcherType)
+      ? body.watcherType
+      : user.watcher_type || 'plot';
+
+  const nextAutoHide =
+    typeof body.autoHideFiller === 'boolean'
+      ? body.autoHideFiller
+        ? 1
+        : 0
+      : Number(user.auto_hide_filler ?? 0);
+
+  const nextSaveLoc =
+    typeof body.saveWatchLocation === 'boolean'
+      ? body.saveWatchLocation
+        ? 1
+        : 0
+      : Number(user.save_watch_location ?? 1);
+
+  await c.env.DB.prepare(
+    `UPDATE users
+     SET name = ?, handle = ?, bio = ?, avatar_url = ?,
+         watcher_type = ?, auto_hide_filler = ?, save_watch_location = ?
+     WHERE id = ?`,
+  )
+    .bind(
+      nextName,
+      nextHandle,
+      nextBio,
+      nextAvatar,
+      nextVibe,
+      nextAutoHide,
+      nextSaveLoc,
+      user.id,
+    )
+    .run();
+
+  const updated = await c.env.DB.prepare(
+    `SELECT ${USER_SELECT_COLS} FROM users WHERE id = ?`,
+  )
+    .bind(user.id)
+    .first<SessionUserRow>();
+
+  if (!updated) return c.json({ error: 'Profile update failed' }, 500);
+  const state = await loadUserState(c.env.DB, updated, true);
+  return c.json({ state });
 });
 
 /* ============================
@@ -1156,6 +1262,56 @@ app.patch('/api/series/:seriesId/status', async (c) => {
   )
     .bind(nextStatus, nextWatched, Date.now(), user.id, seriesId)
     .run();
+
+  const state = await loadUserState(c.env.DB, user, true);
+  return c.json({ state });
+});
+
+app.delete('/api/movies/:id', async (c) => {
+  const user = await requireActiveUser(c);
+  const movieId = c.req.param('id');
+
+  await c.env.DB.batch([
+    c.env.DB.prepare('DELETE FROM movies WHERE user_id = ? AND id = ?').bind(
+      user.id,
+      movieId,
+    ),
+    c.env.DB.prepare(
+      'DELETE FROM watch_memories WHERE user_id = ? AND media_id = ?',
+    ).bind(user.id, movieId),
+  ]);
+
+  const state = await loadUserState(c.env.DB, user, true);
+  return c.json({ state });
+});
+
+app.delete('/api/memories/:id', async (c) => {
+  const user = await requireActiveUser(c);
+  const memoryId = c.req.param('id');
+
+  await c.env.DB.prepare(
+    'DELETE FROM watch_memories WHERE user_id = ? AND id = ?',
+  )
+    .bind(user.id, memoryId)
+    .run();
+
+  const state = await loadUserState(c.env.DB, user, true);
+  return c.json({ state });
+});
+
+app.delete('/api/series/:seriesId', async (c) => {
+  const user = await requireActiveUser(c);
+  const seriesId = c.req.param('seriesId');
+
+  await c.env.DB.batch([
+    c.env.DB.prepare(
+      'DELETE FROM episodes WHERE user_id = ? AND series_id = ?',
+    ).bind(user.id, seriesId),
+    c.env.DB.prepare('DELETE FROM series WHERE user_id = ? AND id = ?').bind(
+      user.id,
+      seriesId,
+    ),
+  ]);
 
   const state = await loadUserState(c.env.DB, user, true);
   return c.json({ state });

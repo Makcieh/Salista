@@ -6,6 +6,7 @@ import type {
   MovieItem,
   SeasonOption,
   SeriesItem,
+  WatcherType,
 } from '../src/types/media';
 
 export interface CatalogSearchItem {
@@ -1503,4 +1504,133 @@ export async function getTrendingCatalog(
     if (tv[i]) merged.push(tv[i]);
   }
   return merged.slice(0, 12);
+}
+
+const VIBE_QUERIES: Record<
+  WatcherType,
+  { query: string; type: 'movie' | 'anime' | 'series'; kicker: string; tagline: string }[]
+> = {
+  horror: [
+    {
+      query: 'Get Out',
+      type: 'movie',
+      kicker: 'Psychological Horror • Movie',
+      tagline: 'Razor-sharp tension & unforgettable slow-burn dread.',
+    },
+    {
+      query: 'Hereditary',
+      type: 'movie',
+      kicker: 'Supernatural Horror • Movie',
+      tagline: 'Unsettling family mystery with haunting atmosphere.',
+    },
+    {
+      query: 'Parasyte',
+      type: 'anime',
+      kicker: 'Sci-Fi Horror • Anime',
+      tagline: 'Tight canon thriller with zero wasted episodes.',
+    },
+  ],
+  chill: [
+    {
+      query: 'Spirited Away',
+      type: 'movie',
+      kicker: 'Cozy Fantasy • Film',
+      tagline: 'Dreamlike bathhouse wonder & soothing Studio Ghibli magic.',
+    },
+    {
+      query: 'Frieren',
+      type: 'anime',
+      kicker: 'Cozy Adventure • Anime',
+      tagline: 'Reflective journeys, warm friendships & serene pacing.',
+    },
+    {
+      query: 'Spy x Family',
+      type: 'anime',
+      kicker: 'Slice-of-Life Comedy • Anime',
+      tagline: 'Wholesome found-family chaos for easy night watches.',
+    },
+  ],
+  plot: [
+    {
+      query: 'Attack on Titan',
+      type: 'anime',
+      kicker: '100% Plot Canon • Anime',
+      tagline: 'Relentless twists & zero filler from start to finish.',
+    },
+    {
+      query: 'Breaking Bad',
+      type: 'series',
+      kicker: 'Prestige Drama • TV Series',
+      tagline: 'Masterclass serialized storytelling across 5 tight seasons.',
+    },
+    {
+      query: 'Fullmetal Alchemist: Brotherhood',
+      type: 'anime',
+      kicker: 'Manga-Faithful • Anime',
+      tagline: 'Cohesive alchemy epic where every episode matters.',
+    },
+  ],
+  scifi: [
+    {
+      query: 'Interstellar',
+      type: 'movie',
+      kicker: 'Space Epic • Movie',
+      tagline: 'Wormholes, time dilation & thunderous IMAX spectacle.',
+    },
+    {
+      query: 'Dune',
+      type: 'movie',
+      kicker: 'Sci-Fi Worldbuilding • Movie',
+      tagline: 'Monumental desert visuals & deep political intrigue.',
+    },
+    {
+      query: 'Severance',
+      type: 'series',
+      kicker: 'Sci-Fi Mystery • TV Series',
+      tagline: 'Mind-bending workplace thriller with razor-sharp clues.',
+    },
+  ],
+  binge: [
+    {
+      query: 'One Piece',
+      type: 'anime',
+      kicker: 'Grand Adventure • Anime',
+      tagline: 'Massive worldbuilding—use Salista to skip filler arcs.',
+    },
+    {
+      query: 'Naruto: Shippuden',
+      type: 'anime',
+      kicker: 'Shonen Marathon • Anime',
+      tagline: '500 episodes with full canon vs. filler episode guide.',
+    },
+    {
+      query: 'Stranger Things',
+      type: 'series',
+      kicker: 'Bingeable Sci-Fi • TV Series',
+      tagline: 'Nostalgic mystery made for late-night season marathons.',
+    },
+  ],
+};
+
+export async function getVibeSuggestions(
+  vibe: WatcherType,
+  tmdbApiKey?: string,
+): Promise<(CatalogSearchItem & { kicker: string; tagline: string })[]> {
+  const specs = VIBE_QUERIES[vibe] ?? VIBE_QUERIES.plot;
+  const resolved = await Promise.all(
+    specs.map(async (spec) => {
+      const hits = await searchCatalog(spec.query, spec.type, tmdbApiKey);
+      const top = hits[0];
+      if (!top) return null;
+      return {
+        ...top,
+        kicker: spec.kicker,
+        tagline: spec.tagline,
+      };
+    }),
+  );
+  return resolved.filter(
+    (item): item is CatalogSearchItem & { kicker: string; tagline: string } =>
+      item !== null,
+  );
 }

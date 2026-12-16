@@ -43,9 +43,11 @@ function formatModelLabel(model?: string | null): string {
 export function EpisodeGuidePage() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
-  const { state, trackSeries, toggleEpisodeWatched } = useSalista();
+  const { state, trackSeries, removeSeries, toggleEpisodeWatched } = useSalista();
 
-  const [filter, setFilter] = useState<GuideFilter>('all');
+  const [filter, setFilter] = useState<GuideFilter>(
+    state.user.autoHideFiller ? 'canon' : 'all',
+  );
   const [seasonParam, setSeasonParam] = useState(1);
   const [seasons, setSeasons] = useState<SeasonOption[]>([]);
   const [hasNextPage, setHasNextPage] = useState(false);
@@ -61,8 +63,8 @@ export function EpisodeGuidePage() {
 
   useEffect(() => {
     setSeasonParam(1);
-    setFilter('all');
-  }, [id]);
+    setFilter(state.user.autoHideFiller ? 'canon' : 'all');
+  }, [id, state.user.autoHideFiller]);
 
   useEffect(() => {
     if (!id) return;
@@ -215,10 +217,13 @@ export function EpisodeGuidePage() {
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => trackSeries(series)}
+                onClick={() =>
+                  trackedSeries ? removeSeries(series.id) : trackSeries(series)
+                }
+                title={trackedSeries ? 'Tap to remove from tracked list' : 'Track this series'}
                 className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold backdrop-blur-md transition ${
                   trackedSeries
-                    ? 'bg-[#064E3B]/90 border border-[#10B981]/50 text-[#A7F3D0]'
+                    ? 'bg-[#064E3B]/90 border border-[#10B981]/50 text-[#A7F3D0] hover:bg-[#93000A]/80 hover:border-[#FFB4AB]/50 hover:text-[#FFB4AB]'
                     : 'bg-[#F59E0B] text-[#2A1700] hover:bg-[#FFC174]'
                 }`}
               >

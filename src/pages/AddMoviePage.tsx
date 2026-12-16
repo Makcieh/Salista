@@ -40,7 +40,7 @@ function formatNowLabel(): string {
 export function AddMoviePage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { addScreening } = useSalista();
+  const { state, addScreening } = useSalista();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const initialType = (searchParams.get('type') as MediaType) || 'movie';
@@ -357,33 +357,6 @@ export function AddMoviePage() {
           </div>
         </header>
 
-        {/* Media Type Segmented Tabs */}
-        <div className="grid grid-cols-3 gap-1.5 rounded-full bg-[#171C22] border border-[#334155]/70 p-1">
-          {(
-            [
-              { value: 'movie', label: 'Movie' },
-              { value: 'series', label: 'Series' },
-              { value: 'anime', label: 'Anime' },
-            ] as const
-          ).map((tab) => {
-            const active = mediaType === tab.value;
-            return (
-              <button
-                key={tab.value}
-                type="button"
-                onClick={() => setMediaType(tab.value)}
-                className={`rounded-full py-2 text-xs font-semibold transition-all duration-120 ease-out ${
-                  active
-                    ? 'bg-[#F59E0B] text-[#2A1700] shadow-sm'
-                    : 'text-[#94A3B8] hover:text-[#F1F5F9]'
-                }`}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
-
         {/* Title with Unified All-Type Live Search */}
         <div className="space-y-3">
           <div className="relative">
@@ -664,7 +637,11 @@ export function AddMoviePage() {
         </div>
 
         {/* When Watched & Location */}
-        <div className="grid grid-cols-2 gap-3">
+        <div
+          className={`grid gap-3 ${
+            state.user.saveWatchLocation ? 'grid-cols-2' : 'grid-cols-1'
+          }`}
+        >
           <div>
             <label
               htmlFor="when-watched"
@@ -684,25 +661,27 @@ export function AddMoviePage() {
             </div>
           </div>
 
-          <div>
-            <label
-              htmlFor="watch-location"
-              className="block text-xs font-semibold text-[#CBD5E1] mb-1.5"
-            >
-              Location
-            </label>
-            <div className="relative">
-              <MapPin className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#94A3B8]" />
-              <input
-                id="watch-location"
-                type="text"
-                value={location}
-                onChange={(e) => setLocation(e.target.value)}
-                placeholder="e.g., IMAX, Home Couch"
-                className="w-full rounded-xl bg-[#171C22] border border-[#334155] pl-9 pr-3 py-2.5 text-xs text-[#F1F5F9] placeholder:text-[#64748B] focus:border-[#F59E0B] focus:outline-none"
-              />
+          {state.user.saveWatchLocation && (
+            <div>
+              <label
+                htmlFor="watch-location"
+                className="block text-xs font-semibold text-[#CBD5E1] mb-1.5"
+              >
+                Location
+              </label>
+              <div className="relative">
+                <MapPin className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#94A3B8]" />
+                <input
+                  id="watch-location"
+                  type="text"
+                  value={location}
+                  onChange={(e) => setLocation(e.target.value)}
+                  placeholder="e.g., IMAX, Home Couch"
+                  className="w-full rounded-xl bg-[#171C22] border border-[#334155] pl-9 pr-3 py-2.5 text-xs text-[#F1F5F9] placeholder:text-[#64748B] focus:border-[#F59E0B] focus:outline-none"
+                />
+              </div>
             </div>
-          </div>
+          )}
         </div>
 
         {/* Memory Note */}

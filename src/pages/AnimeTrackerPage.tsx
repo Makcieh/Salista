@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowUpDown, Check, RotateCcw, Search, Star, Zap } from 'lucide-react';
+import { ArrowUpDown, Check, RotateCcw, Search, Star, Trash2, Zap } from 'lucide-react';
 import { MediaImage } from '../components/MediaImage';
 import { MobileShell } from '../components/MobileShell';
 import { useSalista } from '../store/SalistaContext';
@@ -11,7 +11,7 @@ type SortMode = 'Recent' | 'Top Rated' | 'A–Z';
 const SORT_ORDER: SortMode[] = ['Recent', 'Top Rated', 'A–Z'];
 
 export function AnimeTrackerPage() {
-  const { state, toggleSeriesStatus } = useSalista();
+  const { state, toggleSeriesStatus, removeSeries } = useSalista();
   const [statusTab, setStatusTab] = useState<'watching' | 'watched'>('watching');
   const [formatFilter, setFormatFilter] = useState<FormatFilter>('All');
   const [sortMode, setSortMode] = useState<SortMode>('Recent');
@@ -206,7 +206,7 @@ export function AnimeTrackerPage() {
                     </div>
                   </div>
 
-                  <div className="mt-3 flex items-center justify-between border-t border-[#334155]/45 pt-2.5">
+                  <div className="mt-3 flex items-center justify-between gap-2 border-t border-[#334155]/45 pt-2.5">
                     <Link
                       to={`/episode-guide/${show.id}`}
                       className="text-xs font-semibold text-[#FFC174] hover:text-[#F59E0B] transition"
@@ -214,27 +214,39 @@ export function AnimeTrackerPage() {
                       Open Plot Guide →
                     </Link>
 
-                    <button
-                      type="button"
-                      onClick={() => toggleSeriesStatus(show.id)}
-                      className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold transition active:scale-95 ${
-                        show.status === 'watching'
-                          ? 'bg-[#252A31] border border-[#334155] text-[#F1F5F9] hover:bg-[#30353C]'
-                          : 'bg-[#3B2E1F] border border-[#F59E0B]/40 text-[#FFC174] hover:bg-[#F59E0B] hover:text-[#2A1700]'
-                      }`}
-                    >
-                      {show.status === 'watching' ? (
-                        <>
-                          <Check className="h-3 w-3 text-[#10B981]" />
-                          Mark Watched
-                        </>
-                      ) : (
-                        <>
-                          <RotateCcw className="h-3 w-3" />
-                          Rewatch
-                        </>
-                      )}
-                    </button>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => toggleSeriesStatus(show.id)}
+                        className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold transition active:scale-95 ${
+                          show.status === 'watching'
+                            ? 'bg-[#252A31] border border-[#334155] text-[#F1F5F9] hover:bg-[#30353C]'
+                            : 'bg-[#3B2E1F] border border-[#F59E0B]/40 text-[#FFC174] hover:bg-[#F59E0B] hover:text-[#2A1700]'
+                        }`}
+                      >
+                        {show.status === 'watching' ? (
+                          <>
+                            <Check className="h-3 w-3 text-[#10B981]" />
+                            Mark Watched
+                          </>
+                        ) : (
+                          <>
+                            <RotateCcw className="h-3 w-3" />
+                            Rewatch
+                          </>
+                        )}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => removeSeries(show.id)}
+                        aria-label={`Remove ${show.title} from list`}
+                        title={`Remove ${show.title}`}
+                        className="flex h-7 w-7 items-center justify-center rounded-full bg-[#252A31] border border-[#334155] text-[#94A3B8] hover:border-[#FFB4AB]/50 hover:text-[#FFB4AB] transition active:scale-95"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                   </div>
                 </article>
               );

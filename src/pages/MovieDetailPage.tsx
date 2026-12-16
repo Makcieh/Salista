@@ -10,6 +10,7 @@ import {
   BookmarkPlus,
   Plus,
   Loader2,
+  Trash2,
 } from 'lucide-react';
 import { BackButton } from '../components/BackButton';
 import { MediaImage } from '../components/MediaImage';
@@ -23,7 +24,7 @@ import { readAndCompressImage } from '../utils/imageUpload';
 export function MovieDetailPage() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
-  const { state, updateMovieRating, updateWatchPhoto, addToWatchlist } = useSalista();
+  const { state, updateMovieRating, updateWatchPhoto, addToWatchlist, removeMovie } = useSalista();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [catalogMovie, setCatalogMovie] = useState<MovieItem | null>(null);
@@ -168,6 +169,20 @@ export function MovieDetailPage() {
                     <BookmarkPlus className="h-3.5 w-3.5 text-[#8ED5FF]" />
                     Save to Watchlist
                   </button>
+                  {(localMovie || memory) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        removeMovie(movie.id);
+                        setShowMenu(false);
+                        navigate('/home');
+                      }}
+                      className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium text-[#FFB4AB] hover:bg-[#93000A]/40"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Remove from watched
+                    </button>
+                  )}
                 </div>
               )}
             </div>

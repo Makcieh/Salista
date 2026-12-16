@@ -13,6 +13,7 @@ import type {
   MovieItem,
   SalistaState,
   SeriesItem,
+  WatcherType,
   WatchMemory,
   WatchlistEntry,
 } from '../types/media';
@@ -58,10 +59,22 @@ interface SalistaContextValue {
   signIn: (email: string, password?: string) => Promise<AuthActionResult>;
   signUp: (name: string, email: string, password?: string) => Promise<AuthActionResult>;
   signOut: () => Promise<void>;
+  updateProfile: (patch: {
+    name?: string;
+    handle?: string;
+    bio?: string;
+    avatarUrl?: string;
+    watcherType?: WatcherType;
+    autoHideFiller?: boolean;
+    saveWatchLocation?: boolean;
+  }) => Promise<void>;
   addScreening: (payload: AddScreeningPayload) => string;
   updateMovieRating: (movieId: string, rating: number, movieMeta?: Partial<MovieItem>) => void;
   updateWatchPhoto: (mediaId: string, photoUrl: string, movieMeta?: Partial<MovieItem>) => void;
   trackSeries: (series: SeriesItem) => void;
+  removeSeries: (seriesId: string) => void;
+  removeMovie: (movieId: string) => void;
+  removeMemory: (memoryId: string) => void;
   toggleEpisodeWatched: (seriesId: string, episodeId: string, fallbackSeries?: SeriesItem) => void;
   toggleSeriesStatus: (seriesId: string) => void;
   addToWatchlist: (payload: {
@@ -234,6 +247,48 @@ export function SalistaProvider({ children }: { children: ReactNode }) {
       user: { ...prev.user, isAuthenticated: false },
     }));
     await salistaApi.signOut();
+  };
+
+  const updateProfile = async (patch: {
+    name?: string;
+    handle?: string;
+    bio?: string;
+    avatarUrl?: string;
+    watcherType?: WatcherType;
+    autoHideFiller?: boolean;
+    saveWatchLocation?: boolean;
+  }) => {
+    setState((prev) => ({
+      ...prev,
+      user: {
+        ...prev.user,
+        ...(patch.name !== undefined ? { name: patch.name.trim() || prev.user.name } : {}),
+        ...(patch.handle !== undefined
+          ? {
+              handle: patch.handle
+                .trim()
+                .replace(/^@+/, '')
+                .replace(/[^a-zA-Z0-9._-]/g, '')
+                .toLowerCase(),
+            }
+          : {}),
+        ...(patch.bio !== undefined ? { bio: patch.bio.trim() } : {}),
+        ...(patch.avatarUrl !== undefined ? { avatarUrl: patch.avatarUrl } : {}),
+        ...(patch.watcherType !== undefined ? { watcherType: patch.watcherType } : {}),
+        ...(patch.autoHideFiller !== undefined
+          ? { autoHideFiller: patch.autoHideFiller }
+          : {}),
+        ...(patch.saveWatchLocation !== undefined
+          ? { saveWatchLocation: patch.saveWatchLocation }
+          : {}),
+      },
+    }));
+
+    const res = await salistaApi.updateProfile(patch);
+    if (res.ok && res.data?.state) {
+      setBackendMode('cloudflare');
+      setState(res.data.state);
+    }
   };
 
   const addScreening = (payload: AddScreeningPayload): string => {
@@ -595,6 +650,49 @@ export function SalistaProvider({ children }: { children: ReactNode }) {
     });
   };
 
+  const removeSeries = (seriesId: string) => {
+    setState((prev) => ({
+      ...prev,
+      series: prev.series.filter((s) => s.id !== seriesId),
+    }));
+
+    void salistaApi.removeSeries(seriesId).then((res) => {
+      if (res.ok && res.data?.state) {
+        setBackendMode('cloudflare');
+        setState(res.data.state);
+      }
+    });
+  };
+
+  const removeMovie = (movieId: string) => {
+    setState((prev) => ({
+      ...prev,
+      movies: prev.movies.filter((m) => m.id !== movieId),
+      memories: prev.memories.filter((mem) => mem.mediaId !== movieId),
+    }));
+
+    void salistaApi.removeMovie(movieId).then((res) => {
+      if (res.ok && res.data?.state) {
+        setBackendMode('cloudflare');
+        setState(res.data.state);
+      }
+    });
+  };
+
+  const removeMemory = (memoryId: string) => {
+    setState((prev) => ({
+      ...prev,
+      memories: prev.memories.filter((mem) => mem.id !== memoryId),
+    }));
+
+    void salistaApi.removeMemory(memoryId).then((res) => {
+      if (res.ok && res.data?.state) {
+        setBackendMode('cloudflare');
+        setState(res.data.state);
+      }
+    });
+  };
+
   const addToWatchlist = (payload: {
     mediaId?: string;
     seriesId?: string;
@@ -660,10 +758,14 @@ export function SalistaProvider({ children }: { children: ReactNode }) {
         signIn,
         signUp,
         signOut,
+        updateProfile,
         addScreening,
         updateMovieRating,
         updateWatchPhoto,
         trackSeries,
+        removeSeries,
+        removeMovie,
+        removeMemory,
         toggleEpisodeWatched,
         toggleSeriesStatus,
         addToWatchlist,

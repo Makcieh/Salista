@@ -14,6 +14,7 @@ import { EpisodeGuidePage } from './pages/EpisodeGuidePage';
 import { LibraryPage } from './pages/LibraryPage';
 import { WatchlistPage } from './pages/WatchlistPage';
 import { TimelinePage } from './pages/TimelinePage';
+import { ProfilePage } from './pages/ProfilePage';
 
 function ScrollToTop() {
   const { pathname } = useLocation();
@@ -45,6 +46,7 @@ export function App() {
           <Route path="/library" element={<LibraryPage />} />
           <Route path="/watchlist" element={<WatchlistPage />} />
           <Route path="/timeline" element={<TimelinePage />} />
+          <Route path="/profile" element={<ProfilePage />} />
 
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

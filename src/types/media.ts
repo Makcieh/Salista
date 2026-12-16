@@ -97,15 +97,23 @@ export interface WatchlistEntry {
   posterUrl: string;
 }
 
+export type WatcherType = 'horror' | 'chill' | 'plot' | 'scifi' | 'binge';
+
 export interface UserProfile {
   name: string;
+  handle: string;
+  bio: string;
   email: string;
   avatarUrl: string;
+  memberSince: string;
+  watcherType: WatcherType;
+  autoHideFiller: boolean;
+  saveWatchLocation: boolean;
   isAuthenticated: boolean;
-  totalMoviesOffset: number; // baseline history count to match dashboard (148)
-  totalPhotosOffset: number; // baseline photos count (94)
-  totalSeriesOffset: number; // baseline series count (18)
-  totalPlotEpsOffset: number; // baseline plot eps count (312)
+  totalMoviesOffset: number;
+  totalPhotosOffset: number;
+  totalSeriesOffset: number;
+  totalPlotEpsOffset: number;
 }
 
 export interface CatalogSearchItem {
