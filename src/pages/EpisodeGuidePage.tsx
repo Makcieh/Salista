@@ -1,34 +1,195 @@
-import { useMemo, useState } from 'react';
-import { useParams } from 'react-router-dom';
-import { Check, Star } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import {
+  BookmarkCheck,
+  BookmarkPlus,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Layers,
+  Loader2,
+  Sparkles,
+  Star,
+} from 'lucide-react';
 import { BackButton } from '../components/BackButton';
 import { EpisodeBadge } from '../components/EpisodeBadge';
 import { MediaImage } from '../components/MediaImage';
 import { MobileShell } from '../components/MobileShell';
+import { salistaApi } from '../lib/api';
 import { useSalista } from '../store/SalistaContext';
-import type { EpisodeClassification } from '../types/media';
+import type {
+  EpisodeClassification,
+  SeasonOption,
+  SeriesItem,
+} from '../types/media';
 
 type GuideFilter = 'all' | EpisodeClassification;
 
 const FILTER_CHIPS: { key: GuideFilter; label: string }[] = [
   { key: 'all', label: 'All' },
   { key: 'canon', label: 'Plot Only' },
-  { key: 'mixed', label: 'Mixed' },
   { key: 'filler', label: 'Filler' },
+  { key: 'mixed', label: 'Mixed' },
   { key: 'recap', label: 'Recap' },
 ];
 
+function formatModelLabel(model?: string | null): string {
+  if (!model) return 'AI Verified';
+  if (model.includes('gemini')) return 'AI Verified • Gemini';
+  if (model.includes('70b')) return 'AI Verified • Llama 3.3 70B';
+  return 'AI Verified • Workers AI';
+}
+
 export function EpisodeGuidePage() {
-  const { id } = useParams();
-  const { state, toggleEpisodeWatched } = useSalista();
+  const { id = '' } = useParams();
+  const navigate = useNavigate();
+  const { state, trackSeries, toggleEpisodeWatched } = useSalista();
+
   const [filter, setFilter] = useState<GuideFilter>('all');
+  const [seasonParam, setSeasonParam] = useState(1);
+  const [seasons, setSeasons] = useState<SeasonOption[]>([]);
+  const [hasNextPage, setHasNextPage] = useState(false);
+  const [lastVisiblePage, setLastVisiblePage] = useState(1);
+  const [catalogSeries, setCatalogSeries] = useState<SeriesItem | null>(null);
+  const [aiVerified, setAiVerified] = useState(false);
+  const [aiModel, setAiModel] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [aiRunning, setAiRunning] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const series =
-    state.series.find((s) => s.id === id) ?? state.series[0];
+  const trackedSeries = state.series.find((s) => s.id === id);
 
-  const watchedInList = series.episodes.filter((ep) => ep.watched).length;
-  const totalInList = series.episodes.length;
+  useEffect(() => {
+    setSeasonParam(1);
+    setFilter('all');
+  }, [id]);
 
+  useEffect(() => {
+    if (!id) return;
+    if (!id.startsWith('kitsu-') && !id.startsWith('al-') && !id.startsWith('tvmaze-')) return;
+
+    let active = true;
+    setLoading(true);
+    setError(null);
+    void salistaApi.getCatalogSeries(id, seasonParam).then((res) => {
+      if (!active) return;
+      setLoading(false);
+      if (res.ok && res.data?.series) {
+        setCatalogSeries(res.data.series);
+        setSeasons(res.data.seasons ?? []);
+        setHasNextPage(res.data.hasNextPage);
+        setLastVisiblePage(res.data.lastVisiblePage);
+        setAiVerified(Boolean(res.data.aiVerified));
+        setAiModel(res.data.aiModel ?? null);
+      } else {
+        setError(res.error || 'Could not load episodes from API.');
+      }
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [id, seasonParam]);
+
+  const handleSelectSeason = (option: SeasonOption) => {
+    if (loading || aiRunning) return;
+    if (option.seriesId !== id) {
+      navigate(`/episode-guide/${option.seriesId}`, { replace: true });
+    } else if (option.seasonParam !== seasonParam) {
+      setSeasonParam(option.seasonParam);
+      setFilter('all');
+    }
+  };
+
+  const handleRunAiAnalysis = async () => {
+    if (!id || aiRunning) return;
+    setAiRunning(true);
+    setError(null);
+    const res = await salistaApi.classifySeriesWithAi(id, seasonParam, true);
+    setAiRunning(false);
+    if (res.ok && res.data?.series) {
+      setCatalogSeries(res.data.series);
+      setSeasons(res.data.seasons ?? seasons);
+      setAiVerified(Boolean(res.data.aiVerified));
+      setAiModel(res.data.aiModel ?? null);
+    } else {
+      setError(res.error || 'AI analysis failed. Please try again.');
+    }
+  };
+
+  // Merge live catalog episodes with user's D1 watched checkboxes
+  const series: SeriesItem | null = useMemo(() => {
+    if (catalogSeries) {
+      const watchedIds = new Set(
+        (trackedSeries?.episodes ?? [])
+          .filter((ep) => ep.watched)
+          .map((ep) => ep.id),
+      );
+      return {
+        ...catalogSeries,
+        status: trackedSeries?.status ?? catalogSeries.status,
+        watchedEpisodes: trackedSeries?.watchedEpisodes ?? 0,
+        episodes: catalogSeries.episodes.map((ep) => ({
+          ...ep,
+          watched: watchedIds.has(ep.id),
+        })),
+      };
+    }
+    return trackedSeries ?? null;
+  }, [catalogSeries, trackedSeries]);
+
+  const visibleEpisodes = useMemo(() => {
+    if (!series) return [];
+    if (filter === 'all') return series.episodes;
+    return series.episodes.filter((ep) => ep.classification === filter);
+  }, [series, filter]);
+
+  const currentSeasonObj = seasons.find((s) => s.isCurrent) ?? seasons[0];
+  const isPartGrouped = seasons.some((s) => s.label.startsWith('Part '));
+
+  if (loading && !series) {
+    return (
+      <MobileShell>
+        <div className="flex-1 flex flex-col items-center justify-center gap-3 p-8 text-center text-[#94A3B8]">
+          <Loader2 className="h-7 w-7 animate-spin text-[#FFC174]" />
+          <p className="text-sm font-medium text-[#F1F5F9]">
+            Loading seasons &amp; Plot vs. Filler guide...
+          </p>
+          <p className="text-xs text-[#94A3B8]">
+            Grouping seasons and checking episodes with Salista AI
+          </p>
+        </div>
+      </MobileShell>
+    );
+  }
+
+  if (!series) {
+    return (
+      <MobileShell>
+        <div className="p-5 space-y-6">
+          <BackButton />
+          <div className="rounded-2xl bg-[#171C22] border border-[#334155]/60 p-8 text-center">
+            <p className="font-display text-lg text-[#F1F5F9]">
+              {error || 'Episode guide unavailable'}
+            </p>
+            <p className="mt-1 text-xs text-[#94A3B8]">
+              Search any anime or TV show to inspect its AI Plot &amp; Filler guide.
+            </p>
+            <button
+              type="button"
+              onClick={() => navigate('/search?type=anime')}
+              className="mt-4 rounded-full bg-[#F59E0B] px-5 py-2 text-xs font-semibold text-[#2A1700]"
+            >
+              Search Anime &amp; TV
+            </button>
+          </div>
+        </div>
+      </MobileShell>
+    );
+  }
+
+  const watchedInSeason = series.episodes.filter((ep) => ep.watched).length;
+  const totalInSeason = series.episodes.length;
   const countSum = Math.max(
     1,
     series.counts.canon +
@@ -37,54 +198,156 @@ export function EpisodeGuidePage() {
       series.counts.recap,
   );
 
-  const visibleEpisodes = useMemo(() => {
-    if (filter === 'all') return series.episodes;
-    return series.episodes.filter((ep) => ep.classification === filter);
-  }, [series.episodes, filter]);
-
   return (
     <MobileShell>
       <div className="animate-salista-enter pb-10">
         {/* Hero Backdrop */}
-        <div className="relative h-[196px] w-full overflow-hidden bg-[#0A0F14]">
+        <div className="relative h-[204px] w-full overflow-hidden bg-[#0A0F14]">
           <MediaImage
-            src={series.backdropUrl}
+            src={series.backdropUrl || series.posterUrl}
             alt={series.title}
             className="h-full w-full object-cover"
           />
           <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#0A0F14]/55 via-[#0F141A]/45 to-[#0F141A]" />
 
-          {/* Top Controls */}
-          <div className="absolute inset-x-5 top-5 flex items-center justify-between">
+          <div className="absolute inset-x-5 top-5 flex items-center justify-between gap-2">
             <BackButton />
-            <span className="inline-flex items-center gap-1 rounded-full bg-[#0A0F14]/80 border border-[#334155]/80 px-3 py-1 font-mono-tabular text-xs font-semibold text-[#F1F5F9] backdrop-blur-md">
-              <Star className="h-3.5 w-3.5 fill-[#F59E0B] text-[#F59E0B]" />
-              {series.overallRating.toFixed(1)}
-            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => trackSeries(series)}
+                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold backdrop-blur-md transition ${
+                  trackedSeries
+                    ? 'bg-[#064E3B]/90 border border-[#10B981]/50 text-[#A7F3D0]'
+                    : 'bg-[#F59E0B] text-[#2A1700] hover:bg-[#FFC174]'
+                }`}
+              >
+                {trackedSeries ? (
+                  <>
+                    <BookmarkCheck className="h-3.5 w-3.5" />
+                    Tracking
+                  </>
+                ) : (
+                  <>
+                    <BookmarkPlus className="h-3.5 w-3.5" />
+                    Track Series
+                  </>
+                )}
+              </button>
+
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#0A0F14]/80 border border-[#334155]/80 px-2.5 py-1.5 font-mono-tabular text-xs font-semibold text-[#F1F5F9] backdrop-blur-md">
+                <Star className="h-3.5 w-3.5 fill-[#F59E0B] text-[#F59E0B]" />
+                {series.overallRating.toFixed(1)}
+              </span>
+            </div>
           </div>
 
-          {/* Title Block */}
           <div className="absolute inset-x-5 bottom-4">
             <p className="text-xs font-semibold text-[#FFC174]">
               {series.seasonFullLabel}
             </p>
-            <h1 className="mt-0.5 font-display text-[26px] leading-[32px] tracking-[-0.2px] text-[#F1F5F9]">
+            <h1 className="mt-0.5 font-display text-[25px] leading-[30px] tracking-[-0.2px] text-[#F1F5F9]">
               {series.title}
             </h1>
           </div>
         </div>
 
         <div className="px-5 mt-3 space-y-4">
-          {/* Episode Checklist Summary Card */}
+          {/* Grouped Seasons Selector Bar */}
+          {seasons.length > 1 && (
+            <section aria-label="Seasons" className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#CBD5E1]">
+                  <Layers className="h-3.5 w-3.5 text-[#FFC174]" />
+                  {isPartGrouped ? 'Story Parts' : 'All Seasons'} ({seasons.length})
+                </span>
+                {loading && (
+                  <span className="inline-flex items-center gap-1 text-[11px] text-[#FFC174]">
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                    Switching...
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+                {seasons.map((opt) => (
+                  <button
+                    key={`${opt.seriesId}-${opt.seasonParam}-${opt.seasonNumber}`}
+                    type="button"
+                    disabled={loading || aiRunning}
+                    onClick={() => handleSelectSeason(opt)}
+                    className={`shrink-0 rounded-2xl px-3.5 py-2 text-left transition-all duration-120 ease-out border ${
+                      opt.isCurrent
+                        ? 'bg-[#F59E0B] border-[#F59E0B] text-[#2A1700] shadow-[0_4px_14px_rgba(245,158,11,0.28)]'
+                        : 'bg-[#171C22] border-[#334155]/75 text-[#CBD5E1] hover:border-[#FFC174]/50 hover:bg-[#1B2026]'
+                    }`}
+                  >
+                    <p className="text-xs font-bold leading-tight">
+                      {opt.label}
+                    </p>
+                    {opt.subtitle && (
+                      <p
+                        className={`mt-0.5 max-w-[130px] truncate text-[10px] font-medium ${
+                          opt.isCurrent ? 'text-[#2A1700]/80' : 'text-[#94A3B8]'
+                        }`}
+                      >
+                        {opt.subtitle}
+                      </p>
+                    )}
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* Episode Checklist Summary Card + AI Controls */}
           <section className="rounded-2xl bg-[#171C22] border border-[#334155]/65 p-4 space-y-3.5">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <h2 className="font-display text-[17px] text-[#F1F5F9]">
-                Episode Checklist
+                {currentSeasonObj ? `${currentSeasonObj.label} Guide` : 'Episode Guide'}
               </h2>
               <span className="font-mono-tabular text-xs font-semibold text-[#FFC174]">
-                {watchedInList} / {totalInList} watched
+                {watchedInSeason} / {totalInSeason} watched
               </span>
             </div>
+
+            {/* AI Status & Re-analyze Bar */}
+            <div className="flex items-center justify-between gap-2 rounded-xl bg-[#0F141A]/85 border border-[#334155]/55 px-3 py-2">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <Sparkles
+                  className={`h-3.5 w-3.5 shrink-0 ${
+                    aiVerified ? 'text-[#10B981]' : 'text-[#FFC174]'
+                  }`}
+                />
+                <span className="truncate text-[11px] font-semibold text-[#CBD5E1]">
+                  {aiRunning
+                    ? 'AI analyzing episodes...'
+                    : aiVerified
+                      ? formatModelLabel(aiModel)
+                      : 'AnimeFillerList Guide'}
+                </span>
+              </div>
+
+              <button
+                type="button"
+                disabled={aiRunning || loading}
+                onClick={handleRunAiAnalysis}
+                className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#3B2E1F] border border-[#F59E0B]/45 px-2.5 py-1 text-[11px] font-semibold text-[#FFC174] hover:bg-[#F59E0B] hover:text-[#2A1700] transition disabled:opacity-50"
+              >
+                {aiRunning ? (
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                ) : (
+                  <Sparkles className="h-3 w-3" />
+                )}
+                {aiVerified ? 'Re-analyze' : 'AI Verify'}
+              </button>
+            </div>
+
+            {error && (
+              <p className="rounded-xl bg-[#93000A]/40 border border-[#FFB4AB]/40 px-3 py-2 text-xs text-[#FFB4AB]">
+                {error}
+              </p>
+            )}
 
             {/* 4-Color Horizontal Segmented Bar */}
             <div
@@ -171,11 +434,47 @@ export function EpisodeGuidePage() {
             })}
           </div>
 
+          {/* Sub-pagination only when a single anime season itself has >50 episodes (e.g. Naruto Shippuden inside Naruto franchise) */}
+          {lastVisiblePage > 1 && !isPartGrouped && (
+            <div className="flex items-center justify-between rounded-xl bg-[#171C22] border border-[#334155]/60 px-3 py-2 text-xs">
+              <button
+                type="button"
+                disabled={seasonParam <= 1 || loading || aiRunning}
+                onClick={() => setSeasonParam((p) => Math.max(1, p - 1))}
+                className="inline-flex items-center gap-1 font-semibold text-[#FFC174] disabled:opacity-40"
+              >
+                <ChevronLeft className="h-4 w-4" />
+                Prev Eps
+              </button>
+              <span className="font-mono-tabular text-[#CBD5E1]">
+                {loading ? 'Loading...' : `Part ${seasonParam} of ${lastVisiblePage}`}
+              </span>
+              <button
+                type="button"
+                disabled={!hasNextPage || loading || aiRunning}
+                onClick={() => setSeasonParam((p) => p + 1)}
+                className="inline-flex items-center gap-1 font-semibold text-[#FFC174] disabled:opacity-40"
+              >
+                Next Eps
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
+          )}
+
           {/* Interactive Episode Checklist Rows */}
-          {visibleEpisodes.length === 0 ? (
+          {loading ? (
+            <div className="space-y-2.5">
+              {[0, 1, 2, 3].map((i) => (
+                <div
+                  key={i}
+                  className="h-24 rounded-2xl bg-[#171C22] border border-[#334155]/40 animate-pulse"
+                />
+              ))}
+            </div>
+          ) : visibleEpisodes.length === 0 ? (
             <div className="rounded-2xl bg-[#171C22] border border-[#334155]/60 p-6 text-center">
               <p className="text-sm font-medium text-[#CBD5E1]">
-                No episodes in this category.
+                No episodes in this category for this season.
               </p>
             </div>
           ) : (
@@ -184,14 +483,13 @@ export function EpisodeGuidePage() {
                 <button
                   key={ep.id}
                   type="button"
-                  onClick={() => toggleEpisodeWatched(series.id, ep.id)}
+                  onClick={() => toggleEpisodeWatched(series.id, ep.id, series)}
                   className={`w-full text-left rounded-2xl p-3.5 transition-all duration-150 flex items-start gap-3 ${
                     ep.watched
                       ? 'bg-[#1B2026] border border-[#F59E0B]/45'
                       : 'bg-[#171C22] border border-[#334155]/60 hover:border-[#475569]'
                   }`}
                 >
-                  {/* Circular Checkbox */}
                   <span
                     className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border transition-all duration-120 ${
                       ep.watched
@@ -203,7 +501,6 @@ export function EpisodeGuidePage() {
                     <Check className="h-3.5 w-3.5 stroke-[3]" />
                   </span>
 
-                  {/* Content */}
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2 flex-wrap">
@@ -212,23 +509,13 @@ export function EpisodeGuidePage() {
                         </span>
                         <EpisodeBadge type={ep.classification} />
                       </div>
-                      <span
-                        className={`shrink-0 font-mono-tabular text-[11px] ${
-                          ep.skipRecommended
-                            ? 'text-[#94A3B8]'
-                            : 'text-[#94A3B8]'
-                        }`}
-                      >
+                      <span className="shrink-0 font-mono-tabular text-[11px] text-[#94A3B8]">
                         {ep.runtime}
                         {ep.skipRecommended ? ' • Skip' : ''}
                       </span>
                     </div>
 
-                    <p
-                      className={`mt-1.5 text-[15px] font-semibold leading-snug ${
-                        ep.watched ? 'text-[#F1F5F9]' : 'text-[#F1F5F9]'
-                      }`}
-                    >
+                    <p className="mt-1.5 text-[15px] font-semibold leading-snug text-[#F1F5F9]">
                       {ep.title}
                     </p>
                     <p className="mt-1 text-xs leading-[18px] text-[#94A3B8]">

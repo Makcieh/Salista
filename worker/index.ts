@@ -1,7 +1,6 @@
 import { Hono, type Context } from 'hono';
 import { cors } from 'hono/cors';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
-import { ARTWORK, INITIAL_SEED_STATE } from '../src/data/seedData';
 import type {
   CastMember,
   EpisodeClassification,
@@ -12,15 +11,28 @@ import type {
   WatchMemory,
   WatchlistEntry,
 } from '../src/types/media';
+import {
+  applyAiOverlayToSeries,
+  classifySeriesEpisodesWithAi,
+  enrichMovieMetadataWithAi,
+  getCachedAiVerdicts,
+} from './aiClassifier';
+import {
+  getAniListAnimeGuide,
+  getImdbMovieDetail,
+  getKitsuAnimeGuide,
+  getTmdbMovieDetail,
+  getTrendingCatalog,
+  getTvMazeGuide,
+  searchCatalog,
+} from './catalog';
 import { createSessionToken, hashPassword, verifyPassword } from './crypto';
 import { maybeStorePhotoInR2, storeRawFileInR2 } from './photos';
-import { seedUserWorkspace } from './seed';
 import type { Env, SessionUserRow } from './types';
 
 const SESSION_COOKIE = 'salista_session';
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
-const DEMO_EMAIL = 'maya.chen@cinema.io';
-const DEMO_PASSWORD = 'cinema-2026';
+const GUEST_EMAIL = 'guest@salista.app';
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -74,42 +86,29 @@ async function createSession(
   setSessionCookie(c, token);
 }
 
-async function ensureDemoUser(db: D1Database): Promise<SessionUserRow> {
+async function ensureGuestUser(db: D1Database): Promise<SessionUserRow> {
   const existing = await db
     .prepare(
       `SELECT id, name, email, avatar_url, total_movies_offset, total_photos_offset,
               total_series_offset, total_plot_eps_offset
        FROM users WHERE email = ?`,
     )
-    .bind(DEMO_EMAIL)
+    .bind(GUEST_EMAIL)
     .first<SessionUserRow>();
 
   if (existing) return existing;
 
-  const userId = 'user-maya-demo';
-  const passwordHash = await hashPassword(DEMO_PASSWORD);
+  const userId = 'user-guest-clean';
+  const passwordHash = await hashPassword(createSessionToken());
   await db
     .prepare(
       `INSERT OR IGNORE INTO users (
         id, name, email, password_hash, avatar_url,
         total_movies_offset, total_photos_offset, total_series_offset, total_plot_eps_offset, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, 0, 0, 0, 0, ?)`,
     )
-    .bind(
-      userId,
-      INITIAL_SEED_STATE.user.name,
-      DEMO_EMAIL,
-      passwordHash,
-      INITIAL_SEED_STATE.user.avatarUrl,
-      INITIAL_SEED_STATE.user.totalMoviesOffset,
-      INITIAL_SEED_STATE.user.totalPhotosOffset,
-      INITIAL_SEED_STATE.user.totalSeriesOffset,
-      INITIAL_SEED_STATE.user.totalPlotEpsOffset,
-      Date.now(),
-    )
+    .bind(userId, 'Cinema Fan', GUEST_EMAIL, passwordHash, '', Date.now())
     .run();
-
-  await seedUserWorkspace(db, userId);
 
   const created = await db
     .prepare(
@@ -120,9 +119,7 @@ async function ensureDemoUser(db: D1Database): Promise<SessionUserRow> {
     .bind(userId)
     .first<SessionUserRow>();
 
-  if (!created) {
-    throw new Error('Failed to initialize demo user in D1');
-  }
+  if (!created) throw new Error('Failed to initialize guest account in D1');
   return created;
 }
 
@@ -150,9 +147,9 @@ async function requireActiveUser(
 ): Promise<SessionUserRow> {
   const authed = await getAuthenticatedUser(c);
   if (authed) return authed;
-  const demo = await ensureDemoUser(c.env.DB);
-  await createSession(c, demo.id);
-  return demo;
+  const guest = await ensureGuestUser(c.env.DB);
+  await createSession(c, guest.id);
+  return guest;
 }
 
 async function loadUserState(
@@ -285,13 +282,13 @@ async function loadUserState(
   return {
     user: {
       name: user.name,
-      email: user.email,
+      email: user.email === GUEST_EMAIL ? '' : user.email,
       avatarUrl: user.avatar_url,
       isAuthenticated,
-      totalMoviesOffset: user.total_movies_offset,
-      totalPhotosOffset: user.total_photos_offset,
-      totalSeriesOffset: user.total_series_offset,
-      totalPlotEpsOffset: user.total_plot_eps_offset,
+      totalMoviesOffset: 0,
+      totalPhotosOffset: 0,
+      totalSeriesOffset: 0,
+      totalPlotEpsOffset: 0,
     },
     movies,
     series,
@@ -300,7 +297,81 @@ async function loadUserState(
   };
 }
 
-// Health check
+async function upsertSeriesAndEpisodes(
+  db: D1Database,
+  userId: string,
+  series: SeriesItem,
+): Promise<void> {
+  const statements: D1PreparedStatement[] = [
+    db
+      .prepare(
+        `INSERT INTO series (
+          id, user_id, title, media_type, format_label, season_label, season_full_label,
+          rating, overall_rating, status, total_episodes, watched_episodes,
+          poster_url, backdrop_url, next_cue_label, counts_json, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(user_id, id) DO UPDATE SET
+          title = excluded.title,
+          poster_url = excluded.poster_url,
+          backdrop_url = excluded.backdrop_url,
+          total_episodes = excluded.total_episodes,
+          next_cue_label = excluded.next_cue_label,
+          counts_json = excluded.counts_json,
+          updated_at = excluded.updated_at`,
+      )
+      .bind(
+        series.id,
+        userId,
+        series.title,
+        series.mediaType,
+        series.formatLabel,
+        series.seasonLabel,
+        series.seasonFullLabel,
+        series.rating,
+        series.overallRating,
+        series.status || 'watching',
+        series.totalEpisodes,
+        series.watchedEpisodes || 0,
+        series.posterUrl,
+        series.backdropUrl,
+        series.nextCueLabel,
+        JSON.stringify(series.counts),
+        Date.now(),
+      ),
+  ];
+
+  for (const ep of series.episodes) {
+    statements.push(
+      db
+        .prepare(
+          `INSERT OR IGNORE INTO episodes (
+            id, series_id, user_id, code, episode_number, title, classification,
+            runtime, skip_recommended, notes, watched
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(
+          ep.id,
+          series.id,
+          userId,
+          ep.code,
+          ep.episodeNumber,
+          ep.title,
+          ep.classification,
+          ep.runtime,
+          ep.skipRecommended ? 1 : 0,
+          ep.notes,
+          ep.watched ? 1 : 0,
+        ),
+    );
+  }
+
+  await db.batch(statements);
+}
+
+/* ============================
+   HEALTH & LIVE CATALOG APIS
+   ============================ */
+
 app.get('/api/health', async (c) => {
   const row = await c.env.DB.prepare('SELECT 1 AS ok').first<{ ok: number }>();
   return c.json({
@@ -308,30 +379,224 @@ app.get('/api/health', async (c) => {
     runtime: 'cloudflare-workers',
     database: 'd1',
     storage: c.env.PHOTOS ? 'r2' : 'd1-inline',
+    ai: c.env.GEMINI_API_KEY
+      ? 'gemini-2.5-flash'
+      : c.env.AI
+        ? 'cloudflare-workers-ai (llama-3.3-70b)'
+        : 'disabled',
+    catalog: {
+      anime: 'kitsu+animefillerlist+ai',
+      tv: 'tvmaze+ai',
+      movies: c.env.TMDB_API_KEY ? 'tmdb-v3' : 'imdb',
+    },
   });
 });
 
-// Bootstrap current workspace state
+app.get('/api/catalog/search', async (c) => {
+  const q = (c.req.query('q') || '').trim();
+  const rawType = (c.req.query('type') || 'all').toLowerCase();
+  const type =
+    rawType === 'movie' || rawType === 'anime' || rawType === 'series'
+      ? rawType
+      : 'all';
+
+  if (!q) {
+    return c.json({ results: [] });
+  }
+
+  const results = await searchCatalog(q, type, c.env.TMDB_API_KEY);
+  return c.json({ results });
+});
+
+app.get('/api/catalog/trending', async (c) => {
+  const results = await getTrendingCatalog(c.env.TMDB_API_KEY);
+  return c.json({ results });
+});
+
+app.get('/api/catalog/movie/:id', async (c) => {
+  const id = c.req.param('id');
+  let movie: MovieItem | null = null;
+
+  if (id.startsWith('tmdb-') && c.env.TMDB_API_KEY) {
+    movie = await getTmdbMovieDetail(id, c.env.TMDB_API_KEY);
+  } else if (id.startsWith('imdb-')) {
+    movie = await getImdbMovieDetail(id);
+    if (
+      movie &&
+      (movie.runtime === 'Feature Film' ||
+        movie.genres.length === 0 ||
+        (movie.genres.length === 1 && movie.genres[0] === 'Movie'))
+    ) {
+      const enriched = await enrichMovieMetadataWithAi(c.env, movie);
+      if (enriched) {
+        movie = {
+          ...movie,
+          runtime: enriched.runtime,
+          genres: enriched.genres,
+          certification: enriched.certification,
+          overallRating: enriched.overallRating,
+          synopsis: enriched.synopsis || movie.synopsis,
+        };
+      }
+    }
+  }
+
+  if (!movie) {
+    return c.json({ error: 'Movie not found in live catalog' }, 404);
+  }
+  return c.json({ movie });
+});
+
+app.get('/api/catalog/series/:id', async (c) => {
+  const id = c.req.param('id');
+  const seasonOrPage = Math.max(
+    1,
+    Number(c.req.query('season') || c.req.query('page') || '1') || 1,
+  );
+  const forceAi = c.req.query('ai') === '1';
+
+  let guide = null;
+  if (id.startsWith('kitsu-')) {
+    guide = await getKitsuAnimeGuide(id, seasonOrPage);
+  } else if (id.startsWith('al-')) {
+    guide = await getAniListAnimeGuide(id, seasonOrPage);
+  } else if (id.startsWith('tvmaze-')) {
+    guide = await getTvMazeGuide(id, seasonOrPage);
+  }
+
+  if (!guide) {
+    return c.json({ error: 'Series episode guide not found' }, 404);
+  }
+
+  // Always check cached AI verdicts first; automatically run AI for TV shows or non-AFL anime!
+  const needsAutoAi =
+    forceAi || (guide.source !== 'kitsu-afl' && guide.source !== 'anilist-afl');
+
+  if (needsAutoAi) {
+    const aiRes = await classifySeriesEpisodesWithAi(c.env, guide.series, forceAi);
+    return c.json({
+      ...guide,
+      series: aiRes.series,
+      aiVerified: aiRes.aiVerified,
+      aiModel: aiRes.aiModel,
+    });
+  }
+
+  // Even for AFL shows, overlay any previously AI-verified classifications from D1 cache
+  const cached = await getCachedAiVerdicts(c.env.DB, guide.series.id);
+  if (cached.size > 0) {
+    const firstModel = Array.from(cached.values())[0]?.model ?? null;
+    return c.json({
+      ...guide,
+      series: applyAiOverlayToSeries(guide.series, cached),
+      aiVerified: true,
+      aiModel: firstModel,
+    });
+  }
+
+  return c.json({
+    ...guide,
+    aiVerified: false,
+    aiModel: null,
+  });
+});
+
+app.post('/api/catalog/series/:id/ai-classify', async (c) => {
+  const id = c.req.param('id');
+  const body = await c.req
+    .json<{ season?: number; page?: number; force?: boolean }>()
+    .catch(() => ({
+      season: 1,
+      page: 1,
+      force: true,
+    }));
+  const seasonOrPage = Math.max(
+    1,
+    Number(body.season || body.page || 1) || 1,
+  );
+  const force = body.force !== false;
+
+  let guide = null;
+  if (id.startsWith('kitsu-')) {
+    guide = await getKitsuAnimeGuide(id, seasonOrPage);
+  } else if (id.startsWith('al-')) {
+    guide = await getAniListAnimeGuide(id, seasonOrPage);
+  } else if (id.startsWith('tvmaze-')) {
+    guide = await getTvMazeGuide(id, seasonOrPage);
+  }
+
+  if (!guide) {
+    return c.json({ error: 'Series episode guide not found' }, 404);
+  }
+
+  const aiRes = await classifySeriesEpisodesWithAi(c.env, guide.series, force);
+  if (!aiRes.aiVerified) {
+    return c.json(
+      { error: 'AI classifier is currently unavailable. Please try again.' },
+      503,
+    );
+  }
+
+  // Also sync updated classifications into user's tracked series if already saved in D1
+  const authed = await getAuthenticatedUser(c);
+  if (authed) {
+    const tracked = await c.env.DB.prepare(
+      'SELECT id FROM series WHERE user_id = ? AND id = ?',
+    )
+      .bind(authed.id, id)
+      .first<{ id: string }>();
+
+    if (tracked) {
+      const updateStmts = aiRes.series.episodes.map((ep) =>
+        c.env.DB.prepare(
+          `UPDATE episodes
+           SET classification = ?, skip_recommended = ?, notes = ?
+           WHERE user_id = ? AND series_id = ? AND id = ?`,
+        ).bind(
+          ep.classification,
+          ep.skipRecommended ? 1 : 0,
+          ep.notes,
+          authed.id,
+          id,
+          ep.id,
+        ),
+      );
+      if (updateStmts.length > 0) {
+        await c.env.DB.batch(updateStmts);
+      }
+    }
+  }
+
+  return c.json({
+    ...guide,
+    series: aiRes.series,
+    aiVerified: true,
+    aiModel: aiRes.aiModel,
+  });
+});
+
+/* ============================
+   AUTH & BOOTSTRAP
+   ============================ */
+
 app.get('/api/bootstrap', async (c) => {
   const authed = await getAuthenticatedUser(c);
   if (authed) {
     const state = await loadUserState(c.env.DB, authed, true);
     return c.json({ state, backend: 'cloudflare-d1' });
   }
-  const demo = await ensureDemoUser(c.env.DB);
-  const state = await loadUserState(c.env.DB, demo, false);
+  const guest = await ensureGuestUser(c.env.DB);
+  const state = await loadUserState(c.env.DB, guest, false);
   return c.json({ state, backend: 'cloudflare-d1' });
 });
 
-// Auth: Quick Demo / Get Started
 app.post('/api/auth/demo', async (c) => {
-  const demo = await ensureDemoUser(c.env.DB);
-  await createSession(c, demo.id);
-  const state = await loadUserState(c.env.DB, demo, true);
+  const guest = await ensureGuestUser(c.env.DB);
+  await createSession(c, guest.id);
+  const state = await loadUserState(c.env.DB, guest, true);
   return c.json({ state });
 });
 
-// Auth: Sign Up
 app.post('/api/auth/signup', async (c) => {
   const body = await c.req.json<{
     name?: string;
@@ -339,10 +604,13 @@ app.post('/api/auth/signup', async (c) => {
     password?: string;
   }>();
 
-  const name = (body.name ?? '').trim() || 'Maya Chen';
+  const name = (body.name ?? '').trim();
   const email = (body.email ?? '').trim().toLowerCase();
   const password = body.password ?? '';
 
+  if (!name) {
+    return c.json({ error: 'Please enter your name.' }, 400);
+  }
   if (!email || !email.includes('@')) {
     return c.json({ error: 'Please enter a valid email address.' }, 400);
   }
@@ -357,13 +625,6 @@ app.post('/api/auth/signup', async (c) => {
     .first<{ id: string }>();
 
   if (existing) {
-    // If signing up with the pre-seeded demo email, smoothly sign them in
-    if (email === DEMO_EMAIL) {
-      const demo = await ensureDemoUser(c.env.DB);
-      await createSession(c, demo.id);
-      const state = await loadUserState(c.env.DB, demo, true);
-      return c.json({ state });
-    }
     return c.json({ error: 'An account with this email already exists.' }, 409);
   }
 
@@ -373,23 +634,11 @@ app.post('/api/auth/signup', async (c) => {
     `INSERT INTO users (
       id, name, email, password_hash, avatar_url,
       total_movies_offset, total_photos_offset, total_series_offset, total_plot_eps_offset, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ) VALUES (?, ?, ?, ?, '', 0, 0, 0, 0, ?)`,
   )
-    .bind(
-      userId,
-      name,
-      email,
-      passwordHash,
-      ARTWORK.avatarMaya,
-      0,
-      0,
-      0,
-      0,
-      Date.now(),
-    )
+    .bind(userId, name, email, passwordHash, Date.now())
     .run();
 
-  await seedUserWorkspace(c.env.DB, userId);
   await createSession(c, userId);
 
   const user = await c.env.DB.prepare(
@@ -405,18 +654,10 @@ app.post('/api/auth/signup', async (c) => {
   return c.json({ state }, 201);
 });
 
-// Auth: Sign In
 app.post('/api/auth/signin', async (c) => {
   const body = await c.req.json<{ email?: string; password?: string }>();
   const email = (body.email ?? '').trim().toLowerCase();
   const password = body.password ?? '';
-
-  if (email === DEMO_EMAIL) {
-    const demo = await ensureDemoUser(c.env.DB);
-    await createSession(c, demo.id);
-    const state = await loadUserState(c.env.DB, demo, true);
-    return c.json({ state });
-  }
 
   const user = await c.env.DB.prepare(
     `SELECT id, name, email, password_hash, avatar_url, total_movies_offset,
@@ -427,7 +668,7 @@ app.post('/api/auth/signin', async (c) => {
     .first<SessionUserRow & { password_hash: string }>();
 
   if (!user) {
-    return c.json({ error: 'Invalid email or password.' }, 401);
+    return c.json({ error: 'No account found for that email. Please create one first.' }, 401);
   }
 
   const valid = await verifyPassword(password, user.password_hash);
@@ -440,7 +681,6 @@ app.post('/api/auth/signin', async (c) => {
   return c.json({ state });
 });
 
-// Auth: Sign Out
 app.post('/api/auth/signout', async (c) => {
   const token = getCookie(c, SESSION_COOKIE);
   if (token) {
@@ -452,7 +692,6 @@ app.post('/api/auth/signout', async (c) => {
   return c.json({ ok: true });
 });
 
-// Auth: Forgot Password
 app.post('/api/auth/forgot-password', async (c) => {
   const body = await c.req.json<{ email?: string }>();
   const email = (body.email ?? '').trim().toLowerCase();
@@ -465,7 +704,10 @@ app.post('/api/auth/forgot-password', async (c) => {
   });
 });
 
-// R2 Photo Upload (multipart or base64)
+/* ============================
+   PHOTOS (R2 OR D1 INLINE)
+   ============================ */
+
 app.post('/api/photos', async (c) => {
   const user = await requireActiveUser(c);
   const contentType = c.req.header('content-type') || '';
@@ -505,19 +747,14 @@ app.post('/api/photos', async (c) => {
   }
 });
 
-// R2 Photo Serving
 app.get('/api/photos/:userId/:filename', async (c) => {
-  if (!c.env.PHOTOS) {
-    return c.notFound();
-  }
+  if (!c.env.PHOTOS) return c.notFound();
   const userId = c.req.param('userId');
   const filename = c.req.param('filename');
   const key = `photos/${userId}/${filename}`;
 
   const object = await c.env.PHOTOS.get(key);
-  if (!object) {
-    return c.notFound();
-  }
+  if (!object) return c.notFound();
 
   const headers = new Headers();
   object.writeHttpMetadata(headers);
@@ -528,10 +765,14 @@ app.get('/api/photos/:userId/:filename', async (c) => {
   return new Response(object.body, { headers });
 });
 
-// Add Movie Screening & Watch-Time Photo
+/* ============================
+   MOVIES, WATCH MEMORIES, SERIES, WATCHLIST
+   ============================ */
+
 app.post('/api/screenings', async (c) => {
   const user = await requireActiveUser(c);
   const body = await c.req.json<{
+    mediaId?: string;
     title: string;
     mediaType: MediaType;
     releaseYear: string;
@@ -539,6 +780,10 @@ app.post('/api/screenings', async (c) => {
     genres: string[];
     rating: number;
     photoUrl: string;
+    posterUrl?: string;
+    backdropUrl?: string;
+    synopsis?: string;
+    overallRating?: number;
     watchedAtLabel: string;
     location: string;
     note: string;
@@ -546,54 +791,82 @@ app.post('/api/screenings', async (c) => {
 
   const title = (body.title ?? '').trim();
   if (!title) {
-    return c.json({ error: 'Movie title is required.' }, 400);
+    return c.json({ error: 'Title is required.' }, 400);
   }
 
-  const storedPhotoUrl = await maybeStorePhotoInR2(
-    c.env.PHOTOS,
-    user.id,
-    body.photoUrl || ARTWORK.watchPhotoCinemaNight,
-  );
+  const storedPhotoUrl = body.photoUrl
+    ? await maybeStorePhotoInR2(c.env.PHOTOS, user.id, body.photoUrl)
+    : '';
 
-  const shortDate = body.watchedAtLabel.split('•')[0]?.trim() || 'Dec 16';
-  const shortLocation = body.location.split('•')[0]?.trim() || 'Local Cinema';
-  const monthKey = shortDate.startsWith('Nov') ? 'Nov 2026' : 'Dec 2026';
+  const nowDate = new Date();
+  const defaultShortDate = nowDate.toLocaleDateString('en-US', {
+    month: 'short',
+    day: '2-digit',
+  });
+  const defaultMonthKey = nowDate.toLocaleDateString('en-US', {
+    month: 'short',
+    year: 'numeric',
+  });
+
+  const shortDate = body.watchedAtLabel.split('•')[0]?.trim() || defaultShortDate;
+  const shortLocation = body.location.split('•')[0]?.trim() || 'Cinema';
+  const monthKey = defaultMonthKey;
   const now = Date.now();
 
-  const existing = await c.env.DB.prepare(
-    'SELECT id FROM movies WHERE user_id = ? AND lower(title) = lower(?)',
-  )
-    .bind(user.id, title)
-    .first<{ id: string }>();
-
   const slug =
+    body.mediaId ||
     title
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
-      .replace(/(^-|-$)/g, '') || `movie-${now}`;
+      .replace(/(^-|-$)/g, '') ||
+    `movie-${now}`;
+
+  const existing = await c.env.DB.prepare(
+    'SELECT id FROM movies WHERE user_id = ? AND (id = ? OR lower(title) = lower(?))',
+  )
+    .bind(user.id, slug, title)
+    .first<{ id: string }>();
+
   const mediaId = existing ? existing.id : slug;
+  const poster = body.posterUrl || storedPhotoUrl || '';
+  const backdrop = body.backdropUrl || poster;
 
   if (existing) {
     await c.env.DB.prepare(
       `UPDATE movies
-       SET user_rating = ?, status = 'watched', watched_date_short = ?,
-           runtime = ?, genres_json = ?
+       SET media_type = ?, user_rating = ?, status = 'watched', watched_date_short = ?,
+           release_date = CASE WHEN ? != '' THEN ? ELSE release_date END,
+           release_year = CASE WHEN ? != '' THEN ? ELSE release_year END,
+           runtime = ?, genres_json = ?,
+           overall_rating = CASE WHEN ? > 0 THEN ? ELSE overall_rating END,
+           synopsis = CASE WHEN ? != '' THEN ? ELSE synopsis END,
+           poster_url = CASE WHEN ? != '' THEN ? ELSE poster_url END,
+           backdrop_url = CASE WHEN ? != '' THEN ? ELSE backdrop_url END
        WHERE user_id = ? AND id = ?`,
     )
       .bind(
+        body.mediaType || 'movie',
         body.rating,
         shortDate,
-        body.runtime || '2h 05min',
-        JSON.stringify(body.genres?.length ? body.genres : ['Sci-Fi']),
+        body.releaseYear || '',
+        body.releaseYear || '',
+        body.releaseYear || '',
+        body.releaseYear || '',
+        body.runtime || '2h 00m',
+        JSON.stringify(body.genres?.length ? body.genres : ['Film']),
+        body.overallRating ?? 0,
+        body.overallRating ?? 0,
+        body.synopsis || '',
+        body.synopsis || '',
+        poster,
+        poster,
+        backdrop,
+        backdrop,
         user.id,
         mediaId,
       )
       .run();
   } else {
-    const defaultCast: CastMember[] = [
-      { id: 'nc1', name: 'Julian Vance', role: 'Lead', avatar: ARTWORK.cast1 },
-      { id: 'nc2', name: 'Elena Rostova', role: 'Co-Star', avatar: ARTWORK.cast2 },
-    ];
     await c.env.DB.prepare(
       `INSERT INTO movies (
         id, user_id, title, media_type, release_date, release_year, runtime,
@@ -606,30 +879,27 @@ app.post('/api/screenings', async (c) => {
         user.id,
         title,
         body.mediaType || 'movie',
-        `${shortDate}, ${body.releaseYear || '2026'}`,
-        body.releaseYear || '2026',
-        body.runtime || '2h 05min',
-        JSON.stringify(body.genres?.length ? body.genres : ['Sci-Fi']),
+        body.releaseYear || String(nowDate.getFullYear()),
+        body.releaseYear || String(nowDate.getFullYear()),
+        body.runtime || '2h 00m',
+        JSON.stringify(body.genres?.length ? body.genres : ['Film']),
         'PG-13',
-        Number((body.rating * 1.8).toFixed(1)),
-        '12K votes',
+        body.overallRating ?? Number((body.rating * 2).toFixed(1)),
+        'Logged in Salista',
         body.rating,
         'watched',
         shortDate,
-        storedPhotoUrl,
-        storedPhotoUrl,
-        body.note?.trim() ||
-          'Logged directly to your Salista cinema diary with a personal watch-night photo.',
-        JSON.stringify(defaultCast),
+        poster,
+        backdrop,
+        body.synopsis || body.note?.trim() || 'Saved to your Salista cinema diary.',
+        '[]',
         now,
       )
       .run();
   }
 
   const memoryId = `mem-${crypto.randomUUID()}`;
-  const fullWatchedAt = body.watchedAtLabel.includes('2026')
-    ? body.watchedAtLabel
-    : `${shortDate}, 2026 • ${body.watchedAtLabel.split('•')[1]?.trim() || '8:30 PM'}`;
+  const fullWatchedAt = body.watchedAtLabel.trim() || `${defaultShortDate}, ${nowDate.getFullYear()}`;
 
   await c.env.DB.prepare(
     `INSERT INTO watch_memories (
@@ -647,50 +917,86 @@ app.post('/api/screenings', async (c) => {
       fullWatchedAt,
       shortDate,
       monthKey,
-      body.location?.trim() || 'Century Cinema',
+      body.location?.trim() || 'Cinema',
       shortLocation,
       body.rating,
-      storedPhotoUrl,
-      body.note?.trim() || 'Memorable screening saved to Salista.',
+      storedPhotoUrl || poster,
+      body.note?.trim() || 'Logged in Salista.',
       now,
     )
     .run();
 
   await c.env.DB.prepare(
-    'DELETE FROM watchlist WHERE user_id = ? AND lower(title) = lower(?)',
+    'DELETE FROM watchlist WHERE user_id = ? AND (media_id = ? OR lower(title) = lower(?))',
   )
-    .bind(user.id, title)
+    .bind(user.id, mediaId, title)
     .run();
 
   const state = await loadUserState(c.env.DB, user, true);
   return c.json({ mediaId, state }, 201);
 });
 
-// Update movie rating
 app.patch('/api/movies/:id/rating', async (c) => {
   const user = await requireActiveUser(c);
   const movieId = c.req.param('id');
-  const body = await c.req.json<{ rating: number }>();
+  const body = await c.req.json<{ rating: number; movie?: Partial<MovieItem> }>();
   const rating = Math.max(1, Math.min(5, Number(body.rating)));
 
-  await c.env.DB.batch([
-    c.env.DB.prepare(
-      'UPDATE movies SET user_rating = ? WHERE user_id = ? AND id = ?',
-    ).bind(rating, user.id, movieId),
-    c.env.DB.prepare(
-      'UPDATE watch_memories SET rating = ? WHERE user_id = ? AND media_id = ?',
-    ).bind(rating, user.id, movieId),
-  ]);
+  const existing = await c.env.DB.prepare(
+    'SELECT id FROM movies WHERE user_id = ? AND id = ?',
+  )
+    .bind(user.id, movieId)
+    .first<{ id: string }>();
+
+  if (!existing && body.movie?.title) {
+    const m = body.movie;
+    await c.env.DB.prepare(
+      `INSERT INTO movies (
+        id, user_id, title, media_type, release_date, release_year, runtime,
+        genres_json, certification, overall_rating, votes_label, user_rating,
+        status, watched_date_short, poster_url, backdrop_url, synopsis, cast_json, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'watched', ?, ?, ?, ?, ?, ?)`,
+    )
+      .bind(
+        movieId,
+        user.id,
+        m.title,
+        m.mediaType || 'movie',
+        m.releaseDate || '',
+        m.releaseYear || '',
+        m.runtime || '2h 00m',
+        JSON.stringify(m.genres || ['Film']),
+        m.certification || 'PG-13',
+        m.overallRating ?? 8.0,
+        m.votesLabel || 'Catalog',
+        rating,
+        new Date().toLocaleDateString('en-US', { month: 'short', day: '2-digit' }),
+        m.posterUrl || '',
+        m.backdropUrl || m.posterUrl || '',
+        m.synopsis || '',
+        JSON.stringify(m.cast || []),
+        Date.now(),
+      )
+      .run();
+  } else {
+    await c.env.DB.batch([
+      c.env.DB.prepare(
+        'UPDATE movies SET user_rating = ?, status = \'watched\' WHERE user_id = ? AND id = ?',
+      ).bind(rating, user.id, movieId),
+      c.env.DB.prepare(
+        'UPDATE watch_memories SET rating = ? WHERE user_id = ? AND media_id = ?',
+      ).bind(rating, user.id, movieId),
+    ]);
+  }
 
   const state = await loadUserState(c.env.DB, user, true);
   return c.json({ state });
 });
 
-// Update watch photo for a movie (uploads to R2 if base64)
 app.patch('/api/movies/:id/photo', async (c) => {
   const user = await requireActiveUser(c);
   const movieId = c.req.param('id');
-  const body = await c.req.json<{ photoUrl: string }>();
+  const body = await c.req.json<{ photoUrl: string; movie?: Partial<MovieItem> }>();
   if (!body.photoUrl) {
     return c.json({ error: 'photoUrl is required' }, 400);
   }
@@ -720,49 +1026,87 @@ app.patch('/api/movies/:id/photo', async (c) => {
       .bind(user.id, movieId)
       .first<{ title: string; media_type: string; user_rating: number | null }>();
 
-    if (movie) {
-      await c.env.DB.prepare(
-        `INSERT INTO watch_memories (
-          id, user_id, media_id, title, subtitle, media_type, watched_at_label,
-          short_date, month_key, location, short_location, rating, photo_url, note, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    const title = movie?.title || body.movie?.title || 'Screening';
+    const nowDate = new Date();
+    const shortDate = nowDate.toLocaleDateString('en-US', {
+      month: 'short',
+      day: '2-digit',
+    });
+    const monthKey = nowDate.toLocaleDateString('en-US', {
+      month: 'short',
+      year: 'numeric',
+    });
+
+    await c.env.DB.prepare(
+      `INSERT INTO watch_memories (
+        id, user_id, media_id, title, subtitle, media_type, watched_at_label,
+        short_date, month_key, location, short_location, rating, photo_url, note, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+      .bind(
+        `mem-${crypto.randomUUID()}`,
+        user.id,
+        movieId,
+        title,
+        null,
+        movie?.media_type || body.movie?.mediaType || 'movie',
+        `${shortDate}, ${nowDate.getFullYear()}`,
+        shortDate,
+        monthKey,
+        'Watch Photo',
+        'Watch Photo',
+        movie?.user_rating ?? body.movie?.userRating ?? 5.0,
+        storedPhotoUrl,
+        'Captured watch-time photo.',
+        Date.now(),
       )
-        .bind(
-          `mem-${crypto.randomUUID()}`,
-          user.id,
-          movieId,
-          movie.title,
-          null,
-          movie.media_type,
-          'Dec 16, 2026 • 8:00 PM',
-          'Dec 16',
-          'Dec 2026',
-          'Alamo IMAX',
-          'Alamo IMAX',
-          movie.user_rating ?? 4.5,
-          storedPhotoUrl,
-          'Updated watch-time photo captured right from the screening.',
-          Date.now(),
-        )
-        .run();
-    }
+      .run();
   }
 
   const state = await loadUserState(c.env.DB, user, true);
   return c.json({ photoUrl: storedPhotoUrl, state });
 });
 
-// Toggle episode watched state
+// Track a real catalog series (from Jikan / TVMaze) in D1
+app.post('/api/series/track', async (c) => {
+  const user = await requireActiveUser(c);
+  const body = await c.req.json<{ series: SeriesItem }>();
+  if (!body.series?.id || !body.series?.title) {
+    return c.json({ error: 'Series payload is required' }, 400);
+  }
+
+  await upsertSeriesAndEpisodes(c.env.DB, user.id, body.series);
+  const state = await loadUserState(c.env.DB, user, true);
+  return c.json({ state }, 201);
+});
+
 app.patch('/api/series/:seriesId/episodes/:episodeId/toggle', async (c) => {
   const user = await requireActiveUser(c);
   const seriesId = c.req.param('seriesId');
   const episodeId = c.req.param('episodeId');
 
-  const ep = await c.env.DB.prepare(
+  let body: { series?: SeriesItem } = {};
+  try {
+    body = await c.req.json<{ series?: SeriesItem }>();
+  } catch {
+    // Empty body is fine when series is already tracked
+  }
+
+  let ep = await c.env.DB.prepare(
     'SELECT watched FROM episodes WHERE user_id = ? AND series_id = ? AND id = ?',
   )
     .bind(user.id, seriesId, episodeId)
     .first<{ watched: number }>();
+
+  // Auto-track the live catalog series on first episode check-off!
+  if (!ep && body.series) {
+    await upsertSeriesAndEpisodes(c.env.DB, user.id, body.series);
+    ep = await c.env.DB.prepare(
+      'SELECT watched FROM episodes WHERE user_id = ? AND series_id = ? AND id = ?',
+    )
+      .bind(user.id, seriesId, episodeId)
+      .first<{ watched: number }>();
+  }
 
   if (!ep) {
     return c.json({ error: 'Episode not found' }, 404);
@@ -787,7 +1131,6 @@ app.patch('/api/series/:seriesId/episodes/:episodeId/toggle', async (c) => {
   return c.json({ state });
 });
 
-// Toggle series watching <-> watched
 app.patch('/api/series/:seriesId/status', async (c) => {
   const user = await requireActiveUser(c);
   const seriesId = c.req.param('seriesId');
@@ -806,7 +1149,7 @@ app.patch('/api/series/:seriesId/status', async (c) => {
   const nextWatched =
     nextStatus === 'watched'
       ? show.total_episodes
-      : Math.max(1, show.watched_episodes - 1);
+      : Math.max(0, show.watched_episodes - 1);
 
   await c.env.DB.prepare(
     'UPDATE series SET status = ?, watched_episodes = ?, updated_at = ? WHERE user_id = ? AND id = ?',
@@ -818,14 +1161,16 @@ app.patch('/api/series/:seriesId/status', async (c) => {
   return c.json({ state });
 });
 
-// Watchlist: Add
 app.post('/api/watchlist', async (c) => {
   const user = await requireActiveUser(c);
   const body = await c.req.json<{
+    mediaId?: string;
+    seriesId?: string;
     title: string;
     mediaType: MediaType;
     runtimeOrEps: string;
     genre: string;
+    posterUrl?: string;
   }>();
 
   const title = (body.title ?? '').trim();
@@ -843,8 +1188,8 @@ app.post('/api/watchlist', async (c) => {
     .bind(
       id,
       user.id,
-      null,
-      null,
+      body.mediaId ?? null,
+      body.seriesId ?? null,
       title,
       mediaType,
       mediaType === 'anime'
@@ -852,14 +1197,10 @@ app.post('/api/watchlist', async (c) => {
         : mediaType === 'series'
           ? 'TV Show • Saved'
           : 'Movie • Saved',
-      body.runtimeOrEps?.trim() || (mediaType === 'movie' ? '2h 00m' : '12 Eps'),
-      body.genre?.trim() || 'Sci-Fi • 8.2',
+      body.runtimeOrEps?.trim() || (mediaType === 'movie' ? 'Movie' : 'Series'),
+      body.genre?.trim() || 'Saved',
       mediaType === 'movie' ? 'log' : 'start',
-      mediaType === 'anime'
-        ? ARTWORK.astralBladePoster
-        : mediaType === 'series'
-          ? ARTWORK.neonPrecinctPoster
-          : ARTWORK.glassMeridianPoster,
+      body.posterUrl || '',
       Date.now(),
     )
     .run();
@@ -868,7 +1209,6 @@ app.post('/api/watchlist', async (c) => {
   return c.json({ state }, 201);
 });
 
-// Watchlist: Delete
 app.delete('/api/watchlist/:id', async (c) => {
   const user = await requireActiveUser(c);
   const id = c.req.param('id');
@@ -881,7 +1221,6 @@ app.delete('/api/watchlist/:id', async (c) => {
   return c.json({ state });
 });
 
-// Fallback for SPA static assets when Worker receives non-API routes
 app.all('*', async (c) => {
   if (c.env.ASSETS) {
     return c.env.ASSETS.fetch(c.req.raw);

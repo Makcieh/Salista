@@ -108,6 +108,44 @@ export interface UserProfile {
   totalPlotEpsOffset: number; // baseline plot eps count (312)
 }
 
+export interface CatalogSearchItem {
+  id: string;
+  source: 'kitsu' | 'anilist' | 'tvmaze' | 'imdb' | 'tmdb';
+  title: string;
+  mediaType: MediaType;
+  year: string;
+  runtimeOrEps: string;
+  genres: string[];
+  rating: number;
+  posterUrl: string;
+  backdropUrl: string;
+  hasPlotGuide: boolean;
+  subtitle: string;
+  synopsis?: string;
+}
+
+export interface SeasonOption {
+  seasonNumber: number;
+  label: string;
+  subtitle?: string;
+  episodeCount: number;
+  seriesId: string;
+  seasonParam: number;
+  isCurrent: boolean;
+}
+
+export interface CatalogSeriesResponse {
+  series: SeriesItem;
+  page: number;
+  hasNextPage: boolean;
+  lastVisiblePage: number;
+  seasons: SeasonOption[];
+  activeSeason: number;
+  source: 'kitsu-afl' | 'kitsu' | 'anilist-afl' | 'anilist' | 'tvmaze';
+  aiVerified?: boolean;
+  aiModel?: string | null;
+}
+
 export interface SalistaState {
   user: UserProfile;
   movies: MovieItem[];

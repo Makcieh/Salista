@@ -1,32 +1,47 @@
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { BrandPill } from '../components/BrandPill';
 import { MediaImage } from '../components/MediaImage';
 import { MobileShell } from '../components/MobileShell';
-import { ARTWORK } from '../data/seedData';
+import { salistaApi } from '../lib/api';
 import { useSalista } from '../store/SalistaContext';
-
-const MOSAIC_COLUMNS = [
-  [ARTWORK.dunePoster, ARTWORK.hollowPinesPoster, ARTWORK.astralBladePoster],
-  [ARTWORK.starlightPoster, ARTWORK.neonRequiemPoster, ARTWORK.glassMeridianPoster],
-  [ARTWORK.neonPrecinctPoster, ARTWORK.velvetSignalPoster, ARTWORK.duneBackdrop],
-];
 
 export function WelcomePage() {
   const navigate = useNavigate();
   const { signInDemo } = useSalista();
+  const [posters, setPosters] = useState<string[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    void salistaApi.getTrendingCatalog().then((res) => {
+      if (!active || !res.ok || !res.data?.results) return;
+      const urls = res.data.results
+        .map((item) => item.posterUrl)
+        .filter(Boolean)
+        .slice(0, 9);
+      setPosters(urls);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleGetStarted = async () => {
     await signInDemo();
     navigate('/home');
   };
 
+  const columns = [0, 1, 2].map((colIdx) =>
+    [0, 1, 2].map((rowIdx) => posters[colIdx * 3 + rowIdx] || ''),
+  );
+
   return (
     <MobileShell>
       <div className="relative flex-1 flex flex-col justify-between overflow-hidden bg-[#0A0F14]">
-        {/* Tilted 3-Column Poster Mosaic (~58% height) */}
+        {/* Tilted 3-Column Live Poster Mosaic */}
         <div className="relative h-[460px] w-full overflow-hidden">
           <div className="absolute inset-0 -top-10 -left-6 -right-6 grid grid-cols-3 gap-3 -rotate-6 scale-110 opacity-90">
-            {MOSAIC_COLUMNS.map((col, colIdx) => (
+            {columns.map((col, colIdx) => (
               <div
                 key={colIdx}
                 className={`flex flex-col gap-3 ${
@@ -40,7 +55,7 @@ export function WelcomePage() {
                   >
                     <MediaImage
                       src={src}
-                      alt="Cinema poster"
+                      alt={`Trending poster ${colIdx}-${idx}`}
                       className="h-full w-full object-cover"
                     />
                   </div>

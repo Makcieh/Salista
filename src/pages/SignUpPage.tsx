@@ -8,10 +8,10 @@ import { useSalista } from '../store/SalistaContext';
 
 export function SignUpPage() {
   const navigate = useNavigate();
-  const { signUp, signInDemo } = useSalista();
-  const [name, setName] = useState('Maya Chen');
-  const [email, setEmail] = useState('maya.chen@cinema.io');
-  const [password, setPassword] = useState('cinema-2026');
+  const { signUp } = useSalista();
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -64,7 +64,7 @@ export function SignUpPage() {
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="Maya Chen"
+                  placeholder="Your name"
                   className="w-full rounded-xl bg-[#171C22] border border-[#334155] pl-10 pr-4 py-3 text-sm text-[#F1F5F9] placeholder:text-[#64748B] focus:border-[#F59E0B] focus:outline-none focus:ring-2 focus:ring-[#F59E0B]/25 transition"
                 />
               </div>
@@ -85,7 +85,7 @@ export function SignUpPage() {
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="maya.chen@cinema.io"
+                  placeholder="you@example.com"
                   className="w-full rounded-xl bg-[#171C22] border border-[#334155] pl-10 pr-4 py-3 text-sm text-[#F1F5F9] placeholder:text-[#64748B] focus:border-[#F59E0B] focus:outline-none focus:ring-2 focus:ring-[#F59E0B]/25 transition"
                 />
               </div>
@@ -104,9 +104,10 @@ export function SignUpPage() {
                   id="signup-password"
                   type={showPassword ? 'text' : 'password'}
                   required
+                  minLength={4}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Create a password"
+                  placeholder="At least 4 characters"
                   className="w-full rounded-xl bg-[#171C22] border border-[#334155] pl-10 pr-11 py-3 text-sm text-[#F1F5F9] placeholder:text-[#64748B] focus:border-[#F59E0B] focus:outline-none focus:ring-2 focus:ring-[#F59E0B]/25 transition"
                 />
                 <button
@@ -138,37 +139,6 @@ export function SignUpPage() {
               {submitting ? 'Creating account...' : 'Create Account'}
             </button>
           </form>
-
-          <div className="my-6 flex items-center gap-3">
-            <div className="h-px flex-1 bg-[#334155]/70" />
-            <span className="text-xs font-medium text-[#94A3B8]">
-              or continue with
-            </span>
-            <div className="h-px flex-1 bg-[#334155]/70" />
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <button
-              type="button"
-              onClick={async () => {
-                await signInDemo();
-                navigate('/home');
-              }}
-              className="flex items-center justify-center gap-2 rounded-full bg-[#1B2026] border border-[#334155] py-3 text-sm font-semibold text-[#F1F5F9] hover:bg-[#252A31] transition"
-            >
-              Apple
-            </button>
-            <button
-              type="button"
-              onClick={async () => {
-                await signInDemo();
-                navigate('/home');
-              }}
-              className="flex items-center justify-center gap-2 rounded-full bg-[#1B2026] border border-[#334155] py-3 text-sm font-semibold text-[#F1F5F9] hover:bg-[#252A31] transition"
-            >
-              Google
-            </button>
-          </div>
         </div>
 
         <p className="mt-8 text-center text-sm text-[#94A3B8]">

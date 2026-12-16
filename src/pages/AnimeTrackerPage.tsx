@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowUpDown, Check, RotateCcw, Star } from 'lucide-react';
+import { ArrowUpDown, Check, RotateCcw, Search, Star, Zap } from 'lucide-react';
 import { MediaImage } from '../components/MediaImage';
 import { MobileShell } from '../components/MobileShell';
 import { useSalista } from '../store/SalistaContext';
@@ -46,17 +46,15 @@ export function AnimeTrackerPage() {
   return (
     <MobileShell showNav>
       <div className="animate-salista-enter px-5 pt-6 space-y-5">
-        {/* Header */}
         <header>
           <h1 className="font-display text-[26px] leading-[32px] tracking-[-0.2px] text-[#F1F5F9]">
             Series &amp; Anime
           </h1>
           <p className="mt-1 text-xs text-[#94A3B8]">
-            Sort what you are watching and finished.
+            Track Plot vs. Filler progress across shows you watch.
           </p>
         </header>
 
-        {/* Full-Width Segmented Status Control */}
         <div className="grid grid-cols-2 gap-1.5 rounded-full bg-[#171C22] border border-[#334155]/70 p-1">
           <button
             type="button"
@@ -82,7 +80,6 @@ export function AnimeTrackerPage() {
           </button>
         </div>
 
-        {/* Filter Chips & Sort Cycler */}
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
             {(['All', 'Anime', 'TV Shows'] as FormatFilter[]).map((chip) => {
@@ -114,13 +111,26 @@ export function AnimeTrackerPage() {
           </button>
         </div>
 
-        {/* Tracked Series Cards */}
         {visibleSeries.length === 0 ? (
-          <div className="rounded-2xl bg-[#171C22] border border-[#334155]/60 p-8 text-center">
-            <p className="font-display text-base text-[#F1F5F9]">No shows here yet</p>
-            <p className="mt-1 text-xs text-[#94A3B8]">
-              Switch filters or mark a series to move it between lists.
-            </p>
+          <div className="rounded-2xl bg-[#171C22] border border-[#334155]/60 p-8 text-center space-y-3">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#064E3B] text-[#10B981]">
+              <Zap className="h-5 w-5 fill-current" />
+            </div>
+            <div>
+              <p className="font-display text-base text-[#F1F5F9]">
+                {state.series.length === 0 ? 'No series tracked yet' : 'No shows in this filter'}
+              </p>
+              <p className="mt-1 text-xs text-[#94A3B8]">
+                Search any anime or TV show to check Plot vs. Filler episodes and tap Track Series.
+              </p>
+            </div>
+            <Link
+              to="/search?type=anime"
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#F59E0B] px-5 py-2.5 text-xs font-semibold text-[#2A1700] hover:bg-[#FFC174] transition"
+            >
+              <Search className="h-3.5 w-3.5" />
+              Find Anime &amp; TV Shows
+            </Link>
           </div>
         ) : (
           <div className="space-y-3">
@@ -160,7 +170,7 @@ export function AnimeTrackerPage() {
                           </span>
                           <span className="inline-flex items-center gap-1 font-mono-tabular text-xs font-semibold text-[#F1F5F9]">
                             <Star className="h-3 w-3 fill-[#F59E0B] text-[#F59E0B]" />
-                            {show.rating.toFixed(1)}
+                            {show.overallRating.toFixed(1)}
                           </span>
                         </div>
 
@@ -185,7 +195,6 @@ export function AnimeTrackerPage() {
                         </div>
                       </div>
 
-                      {/* Progress Bar */}
                       <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[#30353C]">
                         <div
                           className={`h-full rounded-full transition-all duration-300 ${
@@ -197,7 +206,6 @@ export function AnimeTrackerPage() {
                     </div>
                   </div>
 
-                  {/* Card Footer Action Row */}
                   <div className="mt-3 flex items-center justify-between border-t border-[#334155]/45 pt-2.5">
                     <Link
                       to={`/episode-guide/${show.id}`}

@@ -4,11 +4,10 @@ import { CheckCircle2, Mail } from 'lucide-react';
 import { BackButton } from '../components/BackButton';
 import { BrandPill } from '../components/BrandPill';
 import { MobileShell } from '../components/MobileShell';
-
 import { salistaApi } from '../lib/api';
 
 export function ForgotPasswordPage() {
-  const [email, setEmail] = useState('maya.chen@cinema.io');
+  const [email, setEmail] = useState('');
   const [sent, setSent] = useState(false);
 
   const handleSubmit = async (e: FormEvent) => {
@@ -55,7 +54,7 @@ export function ForgotPasswordPage() {
                     setEmail(e.target.value);
                     setSent(false);
                   }}
-                  placeholder="maya.chen@cinema.io"
+                  placeholder="you@example.com"
                   className="w-full rounded-xl bg-[#171C22] border border-[#334155] pl-10 pr-4 py-3 text-sm text-[#F1F5F9] placeholder:text-[#64748B] focus:border-[#F59E0B] focus:outline-none focus:ring-2 focus:ring-[#F59E0B]/25 transition"
                 />
               </div>
@@ -73,9 +72,9 @@ export function ForgotPasswordPage() {
             <div className="mt-5 flex items-start gap-3 rounded-2xl bg-[#064E3B]/70 border border-[#10B981]/40 p-4 text-sm text-[#A7F3D0]">
               <CheckCircle2 className="h-5 w-5 shrink-0 text-[#10B981] mt-0.5" />
               <div>
-                <p className="font-semibold">Reset link sent</p>
+                <p className="font-semibold">Reset link queued</p>
                 <p className="mt-0.5 text-xs text-[#A7F3D0]/85">
-                  Check <span className="font-mono-tabular">{email}</span> for your password reset instructions.
+                  If an account exists for <span className="font-mono-tabular">{email}</span>, reset instructions have been sent.
                 </p>
               </div>
             </div>

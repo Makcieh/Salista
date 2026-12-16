@@ -1,7 +1,10 @@
 export interface Env {
   DB: D1Database;
+  AI?: Ai;
   PHOTOS?: R2Bucket;
   ASSETS: Fetcher;
+  TMDB_API_KEY?: string;
+  GEMINI_API_KEY?: string;
 }
 
 export interface SessionUserRow {

@@ -24,7 +24,6 @@ export function TimelinePage() {
   return (
     <MobileShell>
       <div className="animate-salista-enter px-5 pt-5 pb-10 space-y-5">
-        {/* Header */}
         <header className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <BackButton to="/library" />
@@ -48,75 +47,98 @@ export function TimelinePage() {
           </button>
         </header>
 
-        {/* Month Filter Pills */}
-        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
-          {months.map((month) => {
-            const active = selectedMonth === month;
-            return (
-              <button
-                key={month}
-                type="button"
-                onClick={() => setSelectedMonth(month)}
-                className={`shrink-0 rounded-full px-4 py-1.5 text-xs font-semibold transition ${
-                  active
-                    ? 'bg-[#F59E0B] text-[#2A1700]'
-                    : 'bg-[#171C22] border border-[#334155]/75 text-[#CBD5E1] hover:bg-[#252A31]'
-                }`}
-              >
-                {month}
-              </button>
-            );
-          })}
-        </div>
+        {months.length > 1 && (
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
+            {months.map((month) => {
+              const active = selectedMonth === month;
+              return (
+                <button
+                  key={month}
+                  type="button"
+                  onClick={() => setSelectedMonth(month)}
+                  className={`shrink-0 rounded-full px-4 py-1.5 text-xs font-semibold transition ${
+                    active
+                      ? 'bg-[#F59E0B] text-[#2A1700]'
+                      : 'bg-[#171C22] border border-[#334155]/75 text-[#CBD5E1] hover:bg-[#252A31]'
+                  }`}
+                >
+                  {month}
+                </button>
+              );
+            })}
+          </div>
+        )}
 
-        {/* Photo Diary Feed */}
-        <div className="space-y-4">
-          {filtered.map((mem) => {
-            const targetUrl =
-              mem.mediaType === 'movie'
-                ? `/movie/${mem.mediaId}`
-                : `/episode-guide/${mem.mediaId}`;
+        {filtered.length === 0 ? (
+          <div className="rounded-2xl bg-[#171C22] border border-[#334155]/60 p-8 text-center space-y-3">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#3B2E1F] text-[#FFC174]">
+              <Camera className="h-5 w-5" />
+            </div>
+            <div>
+              <p className="font-display text-base text-[#F1F5F9]">
+                Your photo timeline is empty
+              </p>
+              <p className="mt-1 text-xs text-[#94A3B8]">
+                Snap a watch-night photo when logging a movie to build your timeline.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => navigate('/add-movie')}
+              className="rounded-full bg-[#F59E0B] px-5 py-2.5 text-xs font-semibold text-[#2A1700] hover:bg-[#FFC174] transition"
+            >
+              Log First Watch Photo
+            </button>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {filtered.map((mem) => {
+              const targetUrl =
+                mem.mediaType === 'movie'
+                  ? `/movie/${mem.mediaId}`
+                  : `/episode-guide/${mem.mediaId}`;
 
-            return (
-              <article
-                key={mem.id}
-                className="overflow-hidden rounded-2xl bg-[#171C22] border border-[#334155]/65 shadow-lg"
-              >
-                <Link to={targetUrl} className="block group">
-                  <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#0A0F14]">
-                    <MediaImage
-                      src={mem.photoUrl}
-                      alt={mem.title}
-                      className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                    />
-                    <div className="absolute right-3 top-3 inline-flex items-center gap-1 rounded-full bg-[#0A0F14]/80 border border-white/15 px-2.5 py-1 font-mono-tabular text-xs font-semibold text-[#FFC174] backdrop-blur-md">
-                      <Star className="h-3.5 w-3.5 fill-[#F59E0B] text-[#F59E0B]" />
-                      {mem.rating.toFixed(1)}
+              return (
+                <article
+                  key={mem.id}
+                  className="overflow-hidden rounded-2xl bg-[#171C22] border border-[#334155]/65 shadow-lg"
+                >
+                  <Link to={targetUrl} className="block group">
+                    <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#0A0F14]">
+                      <MediaImage
+                        src={mem.photoUrl}
+                        alt={mem.title}
+                        className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                      />
+                      <div className="absolute right-3 top-3 inline-flex items-center gap-1 rounded-full bg-[#0A0F14]/80 border border-white/15 px-2.5 py-1 font-mono-tabular text-xs font-semibold text-[#FFC174] backdrop-blur-md">
+                        <Star className="h-3.5 w-3.5 fill-[#F59E0B] text-[#F59E0B]" />
+                        {mem.rating.toFixed(1)}
+                      </div>
                     </div>
-                  </div>
 
-                  <div className="p-4 space-y-2">
-                    <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#FFC174]">
-                      <MapPin className="h-3.5 w-3.5 shrink-0 text-[#F59E0B]" />
-                      <span className="font-mono-tabular">{mem.shortDate}, 2026</span>
-                      <span>•</span>
-                      <span className="truncate">{mem.location}</span>
+                    <div className="p-4 space-y-2">
+                      <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#FFC174]">
+                        <MapPin className="h-3.5 w-3.5 shrink-0 text-[#F59E0B]" />
+                        <span className="font-mono-tabular">{mem.watchedAtLabel}</span>
+                        <span>•</span>
+                        <span className="truncate">{mem.location}</span>
+                      </div>
+
+                      <h2 className="font-display text-[18px] leading-snug text-[#F1F5F9] group-hover:text-[#FFC174] transition">
+                        {mem.title}
+                        {mem.subtitle ? ` • ${mem.subtitle}` : ''}
+                      </h2>
+
+                      <p className="text-[13px] leading-[20px] text-[#CBD5E1] italic">
+                        “{mem.note}”
+                      </p>
                     </div>
-
-                    <h2 className="font-display text-[18px] leading-snug text-[#F1F5F9] group-hover:text-[#FFC174] transition">
-                      {mem.title}
-                      {mem.subtitle ? ` • ${mem.subtitle}` : ''}
-                    </h2>
-
-                    <p className="text-[13px] leading-[20px] text-[#CBD5E1] italic">
-                      “{mem.note}”
-                    </p>
-                  </div>
-                </Link>
-              </article>
-            );
-          })}
-        </div>
+                  </Link>
+                </article>
+              );
+            })}
+          </div>
+        )}
       </div>
     </MobileShell>
   );

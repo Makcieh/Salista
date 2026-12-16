@@ -6,19 +6,21 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { ARTWORK, INITIAL_SEED_STATE } from '../data/seedData';
+import { EMPTY_SALISTA_STATE } from '../data/seedData';
 import { salistaApi } from '../lib/api';
 import type {
   MediaType,
   MovieItem,
   SalistaState,
+  SeriesItem,
   WatchMemory,
   WatchlistEntry,
 } from '../types/media';
 
-const STORAGE_KEY = 'salista_app_state_v1';
+const STORAGE_KEY = 'salista_app_state_v2';
 
 export interface AddScreeningPayload {
+  mediaId?: string;
   title: string;
   mediaType: MediaType;
   releaseYear: string;
@@ -26,6 +28,10 @@ export interface AddScreeningPayload {
   genres: string[];
   rating: number;
   photoUrl: string;
+  posterUrl?: string;
+  backdropUrl?: string;
+  synopsis?: string;
+  overallRating?: number;
   watchedAtLabel: string;
   location: string;
   note: string;
@@ -53,13 +59,21 @@ interface SalistaContextValue {
   signUp: (name: string, email: string, password?: string) => Promise<AuthActionResult>;
   signOut: () => Promise<void>;
   addScreening: (payload: AddScreeningPayload) => string;
-  updateMovieRating: (movieId: string, rating: number) => void;
-  updateWatchPhoto: (mediaId: string, photoUrl: string) => void;
-  toggleEpisodeWatched: (seriesId: string, episodeId: string) => void;
+  updateMovieRating: (movieId: string, rating: number, movieMeta?: Partial<MovieItem>) => void;
+  updateWatchPhoto: (mediaId: string, photoUrl: string, movieMeta?: Partial<MovieItem>) => void;
+  trackSeries: (series: SeriesItem) => void;
+  toggleEpisodeWatched: (seriesId: string, episodeId: string, fallbackSeries?: SeriesItem) => void;
   toggleSeriesStatus: (seriesId: string) => void;
-  addToWatchlist: (title: string, mediaType: MediaType, runtimeOrEps: string, genre: string) => void;
+  addToWatchlist: (payload: {
+    mediaId?: string;
+    seriesId?: string;
+    title: string;
+    mediaType: MediaType;
+    runtimeOrEps: string;
+    genre: string;
+    posterUrl?: string;
+  }) => void;
   removeFromWatchlist: (id: string) => void;
-  resetDemoData: () => void;
 }
 
 const SalistaContext = createContext<SalistaContextValue | null>(null);
@@ -67,17 +81,17 @@ const SalistaContext = createContext<SalistaContextValue | null>(null);
 function loadLocalState(): SalistaState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return INITIAL_SEED_STATE;
+    if (!raw) return EMPTY_SALISTA_STATE;
     const parsed = JSON.parse(raw) as Partial<SalistaState>;
     return {
-      user: { ...INITIAL_SEED_STATE.user, ...(parsed.user ?? {}) },
-      movies: Array.isArray(parsed.movies) ? parsed.movies : INITIAL_SEED_STATE.movies,
-      series: Array.isArray(parsed.series) ? parsed.series : INITIAL_SEED_STATE.series,
-      memories: Array.isArray(parsed.memories) ? parsed.memories : INITIAL_SEED_STATE.memories,
-      watchlist: Array.isArray(parsed.watchlist) ? parsed.watchlist : INITIAL_SEED_STATE.watchlist,
+      user: { ...EMPTY_SALISTA_STATE.user, ...(parsed.user ?? {}) },
+      movies: Array.isArray(parsed.movies) ? parsed.movies : [],
+      series: Array.isArray(parsed.series) ? parsed.series : [],
+      memories: Array.isArray(parsed.memories) ? parsed.memories : [],
+      watchlist: Array.isArray(parsed.watchlist) ? parsed.watchlist : [],
     };
   } catch {
-    return INITIAL_SEED_STATE;
+    return EMPTY_SALISTA_STATE;
   }
 }
 
@@ -85,7 +99,6 @@ export function SalistaProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<SalistaState>(loadLocalState);
   const [backendMode, setBackendMode] = useState<'cloudflare' | 'local'>('local');
 
-  // Hydrate from Cloudflare Workers D1 if available
   useEffect(() => {
     let cancelled = false;
     void salistaApi.bootstrap().then((res) => {
@@ -100,7 +113,6 @@ export function SalistaProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  // Persist local cache as fallback / instant cold boot
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
@@ -111,24 +123,26 @@ export function SalistaProvider({ children }: { children: ReactNode }) {
 
   const stats = useMemo(() => {
     const watchedMovies = state.movies.filter((m) => m.status === 'watched');
-    const watchedMoviesCount = state.user.totalMoviesOffset + watchedMovies.length;
-    const photosCount = state.user.totalPhotosOffset + state.memories.length;
-    const photoRatioPercent = Math.min(
-      100,
-      Math.round((photosCount / Math.max(1, watchedMoviesCount)) * 100),
-    );
+    const watchedMoviesCount = watchedMovies.length;
+    const photosCount = state.memories.filter((m) => Boolean(m.photoUrl)).length;
+    const photoRatioPercent =
+      watchedMoviesCount > 0
+        ? Math.min(100, Math.round((photosCount / watchedMoviesCount) * 100))
+        : 0;
 
     const ratedScores = [
-      ...watchedMovies.map((m) => m.userRating ?? 4.5),
-      ...state.memories.map((mem) => mem.rating),
+      ...watchedMovies
+        .map((m) => m.userRating)
+        .filter((n): n is number => typeof n === 'number' && n > 0),
     ];
-    const avgNumeric =
+    const avgScore =
       ratedScores.length > 0
-        ? ratedScores.reduce((acc, n) => acc + n, 0) / ratedScores.length
-        : 4.6;
-    const avgScore = avgNumeric.toFixed(1);
+        ? (
+            ratedScores.reduce((acc, n) => acc + n, 0) / ratedScores.length
+          ).toFixed(1)
+        : '—';
 
-    const canonWatchedNow = state.series.reduce(
+    const plotEpisodesWatched = state.series.reduce(
       (sum, s) =>
         sum +
         s.episodes.filter(
@@ -144,9 +158,9 @@ export function SalistaProvider({ children }: { children: ReactNode }) {
       photosCount,
       photoRatioPercent,
       avgScore,
-      seriesCount: state.user.totalSeriesOffset + state.series.length,
-      plotEpisodesWatched: state.user.totalPlotEpsOffset + canonWatchedNow,
-      watchlistBadgeCount: 11 + state.watchlist.length,
+      seriesCount: state.series.length,
+      plotEpisodesWatched,
+      watchlistBadgeCount: state.watchlist.length,
     };
   }, [state]);
 
@@ -181,7 +195,7 @@ export function SalistaProvider({ children }: { children: ReactNode }) {
       ...prev,
       user: {
         ...prev.user,
-        email: email.trim() || prev.user.email,
+        email: email.trim(),
         isAuthenticated: true,
       },
     }));
@@ -206,8 +220,8 @@ export function SalistaProvider({ children }: { children: ReactNode }) {
       ...prev,
       user: {
         ...prev.user,
-        name: name.trim() || 'Maya Chen',
-        email: email.trim() || prev.user.email,
+        name: name.trim() || 'Cinema Fan',
+        email: email.trim(),
         isAuthenticated: true,
       },
     }));
@@ -223,38 +237,60 @@ export function SalistaProvider({ children }: { children: ReactNode }) {
   };
 
   const addScreening = (payload: AddScreeningPayload): string => {
+    const nowDate = new Date();
+    const defaultShort = nowDate.toLocaleDateString('en-US', {
+      month: 'short',
+      day: '2-digit',
+    });
+    const defaultMonth = nowDate.toLocaleDateString('en-US', {
+      month: 'short',
+      year: 'numeric',
+    });
+
     const slug =
+      payload.mediaId ||
       payload.title
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '-')
-        .replace(/(^-|-$)/g, '') || `movie-${Date.now()}`;
+        .replace(/(^-|-$)/g, '') ||
+      `movie-${Date.now()}`;
 
-    const shortDateMatch = payload.watchedAtLabel.split('•')[0]?.trim() || 'Dec 16';
-    const shortLocation = payload.location.split('•')[0]?.trim() || 'Local Cinema';
-    const monthKey = shortDateMatch.startsWith('Nov') ? 'Nov 2026' : 'Dec 2026';
-
+    const shortDateMatch = payload.watchedAtLabel.split('•')[0]?.trim() || defaultShort;
+    const shortLocation = payload.location.split('•')[0]?.trim() || 'Cinema';
     const existing = state.movies.find(
-      (m) => m.title.toLowerCase() === payload.title.trim().toLowerCase(),
+      (m) =>
+        m.id === slug ||
+        m.title.toLowerCase() === payload.title.trim().toLowerCase(),
     );
     const targetMediaId = existing ? existing.id : slug;
 
-    // Optimistic local update
     setState((prev) => {
       const existingMovie = prev.movies.find(
-        (m) => m.title.toLowerCase() === payload.title.trim().toLowerCase(),
+        (m) =>
+          m.id === slug ||
+          m.title.toLowerCase() === payload.title.trim().toLowerCase(),
       );
       const mediaId = existingMovie ? existingMovie.id : slug;
+      const poster = payload.posterUrl || payload.photoUrl || '';
+      const backdrop = payload.backdropUrl || poster;
 
       const updatedMovies: MovieItem[] = existingMovie
         ? prev.movies.map((m) =>
             m.id === existingMovie.id
               ? {
                   ...m,
+                  mediaType: payload.mediaType || m.mediaType,
                   userRating: payload.rating,
                   status: 'watched',
                   watchedDateShort: shortDateMatch,
+                  releaseDate: payload.releaseYear || m.releaseDate,
+                  releaseYear: payload.releaseYear || m.releaseYear,
                   runtime: payload.runtime || m.runtime,
                   genres: payload.genres.length > 0 ? payload.genres : m.genres,
+                  overallRating: payload.overallRating ?? m.overallRating,
+                  synopsis: payload.synopsis || m.synopsis,
+                  posterUrl: poster || m.posterUrl,
+                  backdropUrl: backdrop || m.backdropUrl,
                 }
               : m,
           )
@@ -263,25 +299,24 @@ export function SalistaProvider({ children }: { children: ReactNode }) {
               id: mediaId,
               title: payload.title.trim(),
               mediaType: payload.mediaType,
-              releaseDate: `${shortDateMatch}, ${payload.releaseYear || '2026'}`,
-              releaseYear: payload.releaseYear || '2026',
-              runtime: payload.runtime || '2h 05min',
-              genres: payload.genres.length > 0 ? payload.genres : ['Sci-Fi'],
+              releaseDate: payload.releaseYear || String(nowDate.getFullYear()),
+              releaseYear: payload.releaseYear || String(nowDate.getFullYear()),
+              runtime: payload.runtime || '2h 00m',
+              genres: payload.genres.length > 0 ? payload.genres : ['Film'],
               certification: 'PG-13',
-              overallRating: Number((payload.rating * 1.8).toFixed(1)),
-              votesLabel: '12K votes',
+              overallRating:
+                payload.overallRating ?? Number((payload.rating * 2).toFixed(1)),
+              votesLabel: 'Logged in Salista',
               userRating: payload.rating,
               status: 'watched',
               watchedDateShort: shortDateMatch,
-              posterUrl: payload.photoUrl || ARTWORK.neonRequiemPoster,
-              backdropUrl: payload.photoUrl || ARTWORK.neonRequiemBackdrop,
+              posterUrl: poster,
+              backdropUrl: backdrop,
               synopsis:
+                payload.synopsis ||
                 payload.note.trim() ||
-                'Logged directly to your Salista cinema diary with a personal watch-night photo.',
-              cast: [
-                { id: 'nc1', name: 'Julian Vance', role: 'Lead', avatar: ARTWORK.cast1 },
-                { id: 'nc2', name: 'Elena Rostova', role: 'Co-Star', avatar: ARTWORK.cast2 },
-              ],
+                'Saved to your Salista cinema diary.',
+              cast: [],
             },
             ...prev.movies,
           ];
@@ -291,21 +326,21 @@ export function SalistaProvider({ children }: { children: ReactNode }) {
         mediaId,
         title: payload.title.trim(),
         mediaType: payload.mediaType,
-        watchedAtLabel: payload.watchedAtLabel.includes('2026')
-          ? payload.watchedAtLabel
-          : `${shortDateMatch}, 2026 • ${payload.watchedAtLabel.split('•')[1]?.trim() || '8:30 PM'}`,
+        watchedAtLabel: payload.watchedAtLabel.trim() || `${defaultShort}, ${nowDate.getFullYear()}`,
         shortDate: shortDateMatch,
-        monthKey,
-        location: payload.location.trim() || 'Century Cinema',
+        monthKey: defaultMonth,
+        location: payload.location.trim() || 'Cinema',
         shortLocation,
         rating: payload.rating,
-        photoUrl: payload.photoUrl || ARTWORK.watchPhotoCinemaNight,
-        note: payload.note.trim() || 'Memorable screening saved to Salista.',
+        photoUrl: payload.photoUrl || poster,
+        note: payload.note.trim() || 'Logged in Salista.',
         createdAt: Date.now(),
       };
 
       const remainingWatchlist = prev.watchlist.filter(
-        (w) => w.title.toLowerCase() !== payload.title.trim().toLowerCase(),
+        (w) =>
+          w.mediaId !== mediaId &&
+          w.title.toLowerCase() !== payload.title.trim().toLowerCase(),
       );
 
       return {
@@ -316,7 +351,6 @@ export function SalistaProvider({ children }: { children: ReactNode }) {
       };
     });
 
-    // Background sync to Cloudflare D1 + R2
     void salistaApi.addScreening(payload).then((res) => {
       if (res.ok && res.data?.state) {
         setBackendMode('cloudflare');
@@ -327,18 +361,55 @@ export function SalistaProvider({ children }: { children: ReactNode }) {
     return targetMediaId;
   };
 
-  const updateMovieRating = (movieId: string, rating: number) => {
-    setState((prev) => ({
-      ...prev,
-      movies: prev.movies.map((m) =>
-        m.id === movieId ? { ...m, userRating: rating } : m,
-      ),
-      memories: prev.memories.map((mem) =>
-        mem.mediaId === movieId ? { ...mem, rating } : mem,
-      ),
-    }));
+  const updateMovieRating = (
+    movieId: string,
+    rating: number,
+    movieMeta?: Partial<MovieItem>,
+  ) => {
+    setState((prev) => {
+      const exists = prev.movies.some((m) => m.id === movieId);
+      const movies = exists
+        ? prev.movies.map((m) =>
+            m.id === movieId ? { ...m, userRating: rating, status: 'watched' as const } : m,
+          )
+        : movieMeta?.title
+          ? [
+              {
+                id: movieId,
+                title: movieMeta.title,
+                mediaType: movieMeta.mediaType || 'movie',
+                releaseDate: movieMeta.releaseDate || '',
+                releaseYear: movieMeta.releaseYear || '',
+                runtime: movieMeta.runtime || '2h 00m',
+                genres: movieMeta.genres || ['Film'],
+                certification: movieMeta.certification || 'PG-13',
+                overallRating: movieMeta.overallRating ?? 8.0,
+                votesLabel: movieMeta.votesLabel || 'Catalog',
+                userRating: rating,
+                status: 'watched' as const,
+                watchedDateShort: new Date().toLocaleDateString('en-US', {
+                  month: 'short',
+                  day: '2-digit',
+                }),
+                posterUrl: movieMeta.posterUrl || '',
+                backdropUrl: movieMeta.backdropUrl || movieMeta.posterUrl || '',
+                synopsis: movieMeta.synopsis || '',
+                cast: movieMeta.cast || [],
+              },
+              ...prev.movies,
+            ]
+          : prev.movies;
 
-    void salistaApi.updateMovieRating(movieId, rating).then((res) => {
+      return {
+        ...prev,
+        movies,
+        memories: prev.memories.map((mem) =>
+          mem.mediaId === movieId ? { ...mem, rating } : mem,
+        ),
+      };
+    });
+
+    void salistaApi.updateMovieRating(movieId, rating, movieMeta).then((res) => {
       if (res.ok && res.data?.state) {
         setBackendMode('cloudflare');
         setState(res.data.state);
@@ -346,7 +417,11 @@ export function SalistaProvider({ children }: { children: ReactNode }) {
     });
   };
 
-  const updateWatchPhoto = (mediaId: string, photoUrl: string) => {
+  const updateWatchPhoto = (
+    mediaId: string,
+    photoUrl: string,
+    movieMeta?: Partial<MovieItem>,
+  ) => {
     setState((prev) => {
       const hasMemory = prev.memories.some((m) => m.mediaId === mediaId);
       if (hasMemory) {
@@ -364,20 +439,29 @@ export function SalistaProvider({ children }: { children: ReactNode }) {
       }
 
       const movie = prev.movies.find((m) => m.id === mediaId);
-      if (!movie) return prev;
+      const nowDate = new Date();
+      const shortDate = nowDate.toLocaleDateString('en-US', {
+        month: 'short',
+        day: '2-digit',
+      });
+      const monthKey = nowDate.toLocaleDateString('en-US', {
+        month: 'short',
+        year: 'numeric',
+      });
+
       const newMemory: WatchMemory = {
         id: `mem-${Date.now()}`,
         mediaId,
-        title: movie.title,
-        mediaType: movie.mediaType,
-        watchedAtLabel: 'Dec 16, 2026 • 8:00 PM',
-        shortDate: 'Dec 16',
-        monthKey: 'Dec 2026',
-        location: 'Alamo IMAX',
-        shortLocation: 'Alamo IMAX',
-        rating: movie.userRating ?? 4.5,
+        title: movie?.title || movieMeta?.title || 'Screening',
+        mediaType: movie?.mediaType || movieMeta?.mediaType || 'movie',
+        watchedAtLabel: `${shortDate}, ${nowDate.getFullYear()}`,
+        shortDate,
+        monthKey,
+        location: 'Watch Photo',
+        shortLocation: 'Watch Photo',
+        rating: movie?.userRating ?? movieMeta?.userRating ?? 5.0,
         photoUrl,
-        note: 'Updated watch-time photo captured right from the screening.',
+        note: 'Captured watch-time photo.',
         createdAt: Date.now(),
       };
       return {
@@ -386,7 +470,7 @@ export function SalistaProvider({ children }: { children: ReactNode }) {
       };
     });
 
-    void salistaApi.updateWatchPhoto(mediaId, photoUrl).then((res) => {
+    void salistaApi.updateWatchPhoto(mediaId, photoUrl, movieMeta).then((res) => {
       if (res.ok && res.data?.state) {
         setBackendMode('cloudflare');
         setState(res.data.state);
@@ -394,36 +478,95 @@ export function SalistaProvider({ children }: { children: ReactNode }) {
     });
   };
 
-  const toggleEpisodeWatched = (seriesId: string, episodeId: string) => {
-    setState((prev) => ({
-      ...prev,
-      series: prev.series.map((s) => {
-        if (s.id !== seriesId) return s;
-        let delta = 0;
-        const episodes = s.episodes.map((ep) => {
-          if (ep.id !== episodeId) return ep;
-          delta = ep.watched ? -1 : 1;
-          return { ...ep, watched: !ep.watched };
-        });
-        const nextWatched = Math.max(
-          0,
-          Math.min(s.totalEpisodes, s.watchedEpisodes + delta),
-        );
+  const trackSeries = (series: SeriesItem) => {
+    setState((prev) => {
+      const exists = prev.series.some((s) => s.id === series.id);
+      if (exists) {
         return {
-          ...s,
-          episodes,
-          watchedEpisodes: nextWatched,
-          updatedAt: Date.now(),
+          ...prev,
+          series: prev.series.map((s) => {
+            if (s.id !== series.id) return s;
+            const existingMap = new Map(s.episodes.map((e) => [e.id, e]));
+            for (const ep of series.episodes) {
+              if (!existingMap.has(ep.id)) existingMap.set(ep.id, ep);
+            }
+            return {
+              ...s,
+              episodes: Array.from(existingMap.values()).sort(
+                (a, b) => a.episodeNumber - b.episodeNumber,
+              ),
+              updatedAt: Date.now(),
+            };
+          }),
         };
-      }),
-    }));
+      }
+      return {
+        ...prev,
+        series: [{ ...series, updatedAt: Date.now() }, ...prev.series],
+      };
+    });
 
-    void salistaApi.toggleEpisodeWatched(seriesId, episodeId).then((res) => {
+    void salistaApi.trackSeries(series).then((res) => {
       if (res.ok && res.data?.state) {
         setBackendMode('cloudflare');
         setState(res.data.state);
       }
     });
+  };
+
+  const toggleEpisodeWatched = (
+    seriesId: string,
+    episodeId: string,
+    fallbackSeries?: SeriesItem,
+  ) => {
+    setState((prev) => {
+      let baseSeries = prev.series;
+      const exists = baseSeries.some((s) => s.id === seriesId);
+      if (!exists && fallbackSeries) {
+        baseSeries = [{ ...fallbackSeries, updatedAt: Date.now() }, ...baseSeries];
+      }
+
+      return {
+        ...prev,
+        series: baseSeries.map((s) => {
+          if (s.id !== seriesId) return s;
+          let episodes = s.episodes;
+          if (!episodes.some((e) => e.id === episodeId) && fallbackSeries) {
+            const target = fallbackSeries.episodes.find((e) => e.id === episodeId);
+            if (target) {
+              episodes = [...episodes, target].sort(
+                (a, b) => a.episodeNumber - b.episodeNumber,
+              );
+            }
+          }
+          let delta = 0;
+          const updatedEpisodes = episodes.map((ep) => {
+            if (ep.id !== episodeId) return ep;
+            delta = ep.watched ? -1 : 1;
+            return { ...ep, watched: !ep.watched };
+          });
+          const nextWatched = Math.max(
+            0,
+            Math.min(s.totalEpisodes, s.watchedEpisodes + delta),
+          );
+          return {
+            ...s,
+            episodes: updatedEpisodes,
+            watchedEpisodes: nextWatched,
+            updatedAt: Date.now(),
+          };
+        }),
+      };
+    });
+
+    void salistaApi
+      .toggleEpisodeWatched(seriesId, episodeId, fallbackSeries)
+      .then((res) => {
+        if (res.ok && res.data?.state) {
+          setBackendMode('cloudflare');
+          setState(res.data.state);
+        }
+      });
   };
 
   const toggleSeriesStatus = (seriesId: string) => {
@@ -438,7 +581,7 @@ export function SalistaProvider({ children }: { children: ReactNode }) {
           watchedEpisodes:
             nextStatus === 'watched'
               ? s.totalEpisodes
-              : Math.max(1, s.watchedEpisodes - 1),
+              : Math.max(0, s.watchedEpisodes - 1),
           updatedAt: Date.now(),
         };
       }),
@@ -452,46 +595,45 @@ export function SalistaProvider({ children }: { children: ReactNode }) {
     });
   };
 
-  const addToWatchlist = (
-    title: string,
-    mediaType: MediaType,
-    runtimeOrEps: string,
-    genre: string,
-  ) => {
+  const addToWatchlist = (payload: {
+    mediaId?: string;
+    seriesId?: string;
+    title: string;
+    mediaType: MediaType;
+    runtimeOrEps: string;
+    genre: string;
+    posterUrl?: string;
+  }) => {
     const newEntry: WatchlistEntry = {
       id: `wl-${Date.now()}`,
-      title: title.trim(),
-      mediaType,
+      mediaId: payload.mediaId,
+      seriesId: payload.seriesId,
+      title: payload.title.trim(),
+      mediaType: payload.mediaType,
       badgeLabel:
-        mediaType === 'anime'
+        payload.mediaType === 'anime'
           ? 'Anime • Plot Guide'
-          : mediaType === 'series'
+          : payload.mediaType === 'series'
             ? 'TV Show • Saved'
             : 'Movie • Saved',
       metaPrimary:
-        runtimeOrEps.trim() || (mediaType === 'movie' ? '2h 00m' : '12 Eps'),
-      metaSecondary: genre.trim() || 'Sci-Fi • 8.2',
-      actionType: mediaType === 'movie' ? 'log' : 'start',
-      posterUrl:
-        mediaType === 'anime'
-          ? ARTWORK.astralBladePoster
-          : mediaType === 'series'
-            ? ARTWORK.neonPrecinctPoster
-            : ARTWORK.glassMeridianPoster,
+        payload.runtimeOrEps.trim() ||
+        (payload.mediaType === 'movie' ? 'Movie' : 'Series'),
+      metaSecondary: payload.genre.trim() || 'Saved',
+      actionType: payload.mediaType === 'movie' ? 'log' : 'start',
+      posterUrl: payload.posterUrl || '',
     };
     setState((prev) => ({
       ...prev,
       watchlist: [newEntry, ...prev.watchlist],
     }));
 
-    void salistaApi
-      .addToWatchlist(title, mediaType, runtimeOrEps, genre)
-      .then((res) => {
-        if (res.ok && res.data?.state) {
-          setBackendMode('cloudflare');
-          setState(res.data.state);
-        }
-      });
+    void salistaApi.addToWatchlist(payload).then((res) => {
+      if (res.ok && res.data?.state) {
+        setBackendMode('cloudflare');
+        setState(res.data.state);
+      }
+    });
   };
 
   const removeFromWatchlist = (id: string) => {
@@ -508,11 +650,6 @@ export function SalistaProvider({ children }: { children: ReactNode }) {
     });
   };
 
-  const resetDemoData = () => {
-    localStorage.removeItem(STORAGE_KEY);
-    setState(INITIAL_SEED_STATE);
-  };
-
   return (
     <SalistaContext.Provider
       value={{
@@ -526,11 +663,11 @@ export function SalistaProvider({ children }: { children: ReactNode }) {
         addScreening,
         updateMovieRating,
         updateWatchPhoto,
+        trackSeries,
         toggleEpisodeWatched,
         toggleSeriesStatus,
         addToWatchlist,
         removeFromWatchlist,
-        resetDemoData,
       }}
     >
       {children}

@@ -1,11 +1,12 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Plus, Trash2, X } from 'lucide-react';
+import { Loader2, Plus, Search, Trash2, X } from 'lucide-react';
 import { BackButton } from '../components/BackButton';
 import { MediaImage } from '../components/MediaImage';
 import { MobileShell } from '../components/MobileShell';
+import { salistaApi } from '../lib/api';
 import { useSalista } from '../store/SalistaContext';
-import type { MediaType } from '../types/media';
+import type { CatalogSearchItem, MediaType } from '../types/media';
 
 type QueueFilter = 'All' | 'Movies' | 'Series';
 
@@ -17,8 +18,37 @@ export function WatchlistPage() {
 
   const [newTitle, setNewTitle] = useState('');
   const [newType, setNewType] = useState<MediaType>('movie');
-  const [newMeta, setNewMeta] = useState('2h 04m');
-  const [newGenre, setNewGenre] = useState('Sci-Fi • 8.3');
+  const [newMeta, setNewMeta] = useState('');
+  const [newGenre, setNewGenre] = useState('');
+  const [selectedCatalog, setSelectedCatalog] = useState<CatalogSearchItem | null>(null);
+  const [suggestions, setSuggestions] = useState<CatalogSearchItem[]>([]);
+  const [searching, setSearching] = useState(false);
+
+  useEffect(() => {
+    const q = newTitle.trim();
+    if (!showAddModal || q.length < 2 || selectedCatalog?.title === q) {
+      setSuggestions([]);
+      setSearching(false);
+      return;
+    }
+
+    let cancelled = false;
+    setSearching(true);
+    const timer = window.setTimeout(() => {
+      void salistaApi.searchCatalog(q, newType).then((res) => {
+        if (cancelled) return;
+        setSearching(false);
+        if (res.ok && res.data?.results) {
+          setSuggestions(res.data.results.slice(0, 4));
+        }
+      });
+    }, 320);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [newTitle, newType, showAddModal, selectedCatalog]);
 
   const filtered = useMemo(() => {
     return state.watchlist.filter((item) => {
@@ -31,15 +61,29 @@ export function WatchlistPage() {
   const handleAdd = (e: FormEvent) => {
     e.preventDefault();
     if (!newTitle.trim()) return;
-    addToWatchlist(newTitle, newType, newMeta, newGenre);
+    addToWatchlist({
+      mediaId: selectedCatalog?.mediaType === 'movie' ? selectedCatalog.id : undefined,
+      seriesId:
+        selectedCatalog && selectedCatalog.mediaType !== 'movie'
+          ? selectedCatalog.id
+          : undefined,
+      title: newTitle,
+      mediaType: newType,
+      runtimeOrEps: newMeta || (newType === 'movie' ? 'Movie' : 'Series'),
+      genre: newGenre || 'Saved',
+      posterUrl: selectedCatalog?.posterUrl || '',
+    });
     setNewTitle('');
+    setNewMeta('');
+    setNewGenre('');
+    setSelectedCatalog(null);
+    setSuggestions([]);
     setShowAddModal(false);
   };
 
   return (
     <MobileShell>
       <div className="animate-salista-enter px-5 pt-5 pb-10 space-y-5">
-        {/* Top Bar */}
         <header className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <BackButton to="/library" />
@@ -63,7 +107,6 @@ export function WatchlistPage() {
           </button>
         </header>
 
-        {/* Filter Chips */}
         <div className="flex items-center gap-2">
           {(
             [
@@ -90,12 +133,11 @@ export function WatchlistPage() {
           })}
         </div>
 
-        {/* Queue Cards */}
         {filtered.length === 0 ? (
           <div className="rounded-2xl bg-[#171C22] border border-[#334155]/60 p-8 text-center">
-            <p className="font-display text-base text-[#F1F5F9]">Queue is clear</p>
+            <p className="font-display text-base text-[#F1F5F9]">Queue is empty</p>
             <p className="mt-1 text-xs text-[#94A3B8]">
-              Tap the amber + button to save your next movie or anime.
+              Tap the amber + button to search and save your next movie or anime.
             </p>
           </div>
         ) : (
@@ -134,17 +176,19 @@ export function WatchlistPage() {
                       <button
                         type="button"
                         onClick={() => {
-                          if (item.actionType === 'start') {
-                            navigate(`/episode-guide/${item.seriesId ?? 'astral-blade'}`);
+                          if (item.actionType === 'start' && item.seriesId) {
+                            navigate(`/episode-guide/${item.seriesId}`);
                           } else {
                             navigate(
-                              `/add-movie?title=${encodeURIComponent(item.title)}&type=${item.mediaType}`,
+                              `/add-movie?title=${encodeURIComponent(item.title)}&type=${item.mediaType}&poster=${encodeURIComponent(item.posterUrl)}`,
                             );
                           }
                         }}
                         className="rounded-full bg-[#F59E0B] px-3.5 py-1.5 text-[11px] font-semibold text-[#2A1700] transition hover:bg-[#FFC174] active:scale-95"
                       >
-                        {item.actionType === 'start' ? 'Start' : 'Log Watch'}
+                        {item.actionType === 'start' && item.seriesId
+                          ? 'Open Guide'
+                          : 'Log Watch'}
                       </button>
 
                       <button
@@ -164,7 +208,7 @@ export function WatchlistPage() {
         )}
       </div>
 
-      {/* Add to Watchlist Modal */}
+      {/* Add to Watchlist Modal with Live Search */}
       {showAddModal && (
         <div
           role="dialog"
@@ -197,8 +241,7 @@ export function WatchlistPage() {
                   type="button"
                   onClick={() => {
                     setNewType(t);
-                    setNewMeta(t === 'movie' ? '2h 04m' : '12 Eps');
-                    setNewGenre(t === 'anime' ? '100% Canon' : 'Sci-Fi • 8.3');
+                    setSelectedCatalog(null);
                   }}
                   className={`rounded-full py-1.5 text-xs font-semibold capitalize transition ${
                     newType === t
@@ -212,14 +255,59 @@ export function WatchlistPage() {
             </div>
 
             <div className="space-y-3">
-              <input
-                type="text"
-                required
-                value={newTitle}
-                onChange={(e) => setNewTitle(e.target.value)}
-                placeholder="Title (e.g., Solaris Echo)"
-                className="w-full rounded-xl bg-[#0F141A] border border-[#334155] px-3.5 py-2.5 text-sm text-[#F1F5F9] focus:border-[#F59E0B] focus:outline-none"
-              />
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[#94A3B8]" />
+                <input
+                  type="text"
+                  required
+                  value={newTitle}
+                  onChange={(e) => {
+                    setNewTitle(e.target.value);
+                    setSelectedCatalog(null);
+                  }}
+                  placeholder="Search a movie, anime, or TV show..."
+                  className="w-full rounded-xl bg-[#0F141A] border border-[#334155] pl-9 pr-8 py-2.5 text-sm text-[#F1F5F9] focus:border-[#F59E0B] focus:outline-none"
+                />
+                {searching && (
+                  <Loader2 className="absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 animate-spin text-[#FFC174]" />
+                )}
+              </div>
+
+              {suggestions.length > 0 && (
+                <div className="max-h-44 overflow-y-auto rounded-xl bg-[#0F141A] border border-[#334155]">
+                  {suggestions.map((s) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedCatalog(s);
+                        setNewTitle(s.title);
+                        setNewMeta(s.runtimeOrEps);
+                        setNewGenre(`${s.genres[0] ?? 'Saved'} • ${s.rating.toFixed(1)}`);
+                        setSuggestions([]);
+                      }}
+                      className="flex w-full items-center gap-2.5 px-3 py-2 text-left hover:bg-[#1B2026] border-b border-[#334155]/40 last:border-b-0"
+                    >
+                      <div className="h-9 w-7 shrink-0 overflow-hidden rounded bg-[#171C22]">
+                        <MediaImage
+                          src={s.posterUrl}
+                          alt={s.title}
+                          className="h-full w-full object-cover"
+                        />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-xs font-semibold text-[#F1F5F9]">
+                          {s.title}
+                        </p>
+                        <p className="truncate text-[10px] text-[#94A3B8]">
+                          {s.year} • {s.runtimeOrEps}
+                        </p>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
+
               <div className="grid grid-cols-2 gap-2.5">
                 <input
                   type="text"
@@ -232,7 +320,7 @@ export function WatchlistPage() {
                   type="text"
                   value={newGenre}
                   onChange={(e) => setNewGenre(e.target.value)}
-                  placeholder="Genre / Canon"
+                  placeholder="Genre"
                   className="rounded-xl bg-[#0F141A] border border-[#334155] px-3 py-2 text-xs text-[#F1F5F9] focus:border-[#F59E0B] focus:outline-none"
                 />
               </div>

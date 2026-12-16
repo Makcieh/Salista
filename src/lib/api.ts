@@ -1,4 +1,11 @@
-import type { MediaType, SalistaState } from '../types/media';
+import type {
+  CatalogSearchItem,
+  CatalogSeriesResponse,
+  MediaType,
+  MovieItem,
+  SalistaState,
+  SeriesItem,
+} from '../types/media';
 
 export interface ApiResult<T> {
   ok: boolean;
@@ -56,6 +63,36 @@ async function request<T>(
 }
 
 export const salistaApi = {
+  // Live Catalog APIs (Jikan/MAL, TVMaze, iTunes/TMDB)
+  searchCatalog: (
+    query: string,
+    type: 'all' | 'movie' | 'anime' | 'series' = 'all',
+  ) =>
+    request<{ results: CatalogSearchItem[] }>(
+      `/api/catalog/search?q=${encodeURIComponent(query)}&type=${encodeURIComponent(type)}`,
+    ),
+
+  getTrendingCatalog: () =>
+    request<{ results: CatalogSearchItem[] }>('/api/catalog/trending'),
+
+  getCatalogMovie: (id: string) =>
+    request<{ movie: MovieItem }>(`/api/catalog/movie/${encodeURIComponent(id)}`),
+
+  getCatalogSeries: (id: string, season = 1) =>
+    request<CatalogSeriesResponse>(
+      `/api/catalog/series/${encodeURIComponent(id)}?season=${season}&page=${season}`,
+    ),
+
+  classifySeriesWithAi: (id: string, season = 1, force = true) =>
+    request<CatalogSeriesResponse>(
+      `/api/catalog/series/${encodeURIComponent(id)}/ai-classify`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ season, page: season, force }),
+      },
+    ),
+
+  // Auth & Bootstrap
   bootstrap: () =>
     request<{ state: SalistaState; backend: string }>('/api/bootstrap'),
 
@@ -83,7 +120,9 @@ export const salistaApi = {
       body: JSON.stringify({ email }),
     }),
 
+  // User Data Mutations
   addScreening: (payload: {
+    mediaId?: string;
     title: string;
     mediaType: MediaType;
     releaseYear: string;
@@ -91,6 +130,10 @@ export const salistaApi = {
     genres: string[];
     rating: number;
     photoUrl: string;
+    posterUrl?: string;
+    backdropUrl?: string;
+    synopsis?: string;
+    overallRating?: number;
     watchedAtLabel: string;
     location: string;
     note: string;
@@ -100,28 +143,49 @@ export const salistaApi = {
       body: JSON.stringify(payload),
     }),
 
-  updateMovieRating: (movieId: string, rating: number) =>
+  updateMovieRating: (
+    movieId: string,
+    rating: number,
+    movie?: Partial<MovieItem>,
+  ) =>
     request<{ state: SalistaState }>(
       `/api/movies/${encodeURIComponent(movieId)}/rating`,
       {
         method: 'PATCH',
-        body: JSON.stringify({ rating }),
+        body: JSON.stringify({ rating, movie }),
       },
     ),
 
-  updateWatchPhoto: (movieId: string, photoUrl: string) =>
+  updateWatchPhoto: (
+    movieId: string,
+    photoUrl: string,
+    movie?: Partial<MovieItem>,
+  ) =>
     request<{ photoUrl: string; state: SalistaState }>(
       `/api/movies/${encodeURIComponent(movieId)}/photo`,
       {
         method: 'PATCH',
-        body: JSON.stringify({ photoUrl }),
+        body: JSON.stringify({ photoUrl, movie }),
       },
     ),
 
-  toggleEpisodeWatched: (seriesId: string, episodeId: string) =>
+  trackSeries: (series: SeriesItem) =>
+    request<{ state: SalistaState }>('/api/series/track', {
+      method: 'POST',
+      body: JSON.stringify({ series }),
+    }),
+
+  toggleEpisodeWatched: (
+    seriesId: string,
+    episodeId: string,
+    series?: SeriesItem,
+  ) =>
     request<{ state: SalistaState }>(
       `/api/series/${encodeURIComponent(seriesId)}/episodes/${encodeURIComponent(episodeId)}/toggle`,
-      { method: 'PATCH' },
+      {
+        method: 'PATCH',
+        body: JSON.stringify(series ? { series } : {}),
+      },
     ),
 
   toggleSeriesStatus: (seriesId: string) =>
@@ -130,15 +194,18 @@ export const salistaApi = {
       { method: 'PATCH' },
     ),
 
-  addToWatchlist: (
-    title: string,
-    mediaType: MediaType,
-    runtimeOrEps: string,
-    genre: string,
-  ) =>
+  addToWatchlist: (payload: {
+    mediaId?: string;
+    seriesId?: string;
+    title: string;
+    mediaType: MediaType;
+    runtimeOrEps: string;
+    genre: string;
+    posterUrl?: string;
+  }) =>
     request<{ state: SalistaState }>('/api/watchlist', {
       method: 'POST',
-      body: JSON.stringify({ title, mediaType, runtimeOrEps, genre }),
+      body: JSON.stringify(payload),
     }),
 
   removeFromWatchlist: (id: string) =>
