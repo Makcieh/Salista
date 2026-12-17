@@ -43,7 +43,7 @@ function formatModelLabel(model?: string | null): string {
 export function EpisodeGuidePage() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
-  const { state, trackSeries, removeSeries, toggleEpisodeWatched } = useSalista();
+  const { state, trackSeries, removeSeries, toggleEpisodeWatched, requireAccount } = useSalista();
 
   const [filter, setFilter] = useState<GuideFilter>(
     state.user.autoHideFiller ? 'canon' : 'all',
@@ -105,6 +105,7 @@ export function EpisodeGuidePage() {
 
   const handleRunAiAnalysis = async () => {
     if (!id || aiRunning) return;
+    if (!requireAccount('run on-demand AI episode analysis')) return;
     setAiRunning(true);
     setError(null);
     const res = await salistaApi.classifySeriesWithAi(id, seasonParam, true);

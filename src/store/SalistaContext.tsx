@@ -46,6 +46,11 @@ export interface AuthActionResult {
 interface SalistaContextValue {
   state: SalistaState;
   backendMode: 'cloudflare' | 'local';
+  isGuest: boolean;
+  guestGateFeature: string | null;
+  openGuestGate: (feature: string) => void;
+  closeGuestGate: () => void;
+  requireAccount: (feature: string) => boolean;
   stats: {
     watchedMoviesCount: number;
     photosCount: number;
@@ -111,6 +116,25 @@ function loadLocalState(): SalistaState {
 export function SalistaProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<SalistaState>(loadLocalState);
   const [backendMode, setBackendMode] = useState<'cloudflare' | 'local'>('local');
+  const [guestGateFeature, setGuestGateFeature] = useState<string | null>(null);
+
+  const isGuest = state.user.isGuest || !state.user.isAuthenticated;
+
+  const openGuestGate = (feature: string) => {
+    setGuestGateFeature(feature);
+  };
+
+  const closeGuestGate = () => {
+    setGuestGateFeature(null);
+  };
+
+  const requireAccount = (feature: string): boolean => {
+    if (isGuest) {
+      setGuestGateFeature(feature);
+      return false;
+    }
+    return true;
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -181,13 +205,22 @@ export function SalistaProvider({ children }: { children: ReactNode }) {
     const res = await salistaApi.demoSignIn();
     if (res.ok && res.data?.state) {
       setBackendMode('cloudflare');
-      setState(res.data.state);
+      setState({
+        ...res.data.state,
+        user: { ...res.data.state.user, isAuthenticated: true, isGuest: true },
+      });
       return { ok: true };
     }
-    setState((prev) => ({
-      ...prev,
-      user: { ...prev.user, isAuthenticated: true },
-    }));
+    setState({
+      ...EMPTY_SALISTA_STATE,
+      user: {
+        ...EMPTY_SALISTA_STATE.user,
+        name: 'Guest',
+        handle: 'guest',
+        isAuthenticated: true,
+        isGuest: true,
+      },
+    });
     return { ok: true };
   };
 
@@ -198,7 +231,10 @@ export function SalistaProvider({ children }: { children: ReactNode }) {
     const res = await salistaApi.signIn(email, password);
     if (res.ok && res.data?.state) {
       setBackendMode('cloudflare');
-      setState(res.data.state);
+      setState({
+        ...res.data.state,
+        user: { ...res.data.state.user, isAuthenticated: true, isGuest: false },
+      });
       return { ok: true };
     }
     if (!res.networkError) {
@@ -210,6 +246,7 @@ export function SalistaProvider({ children }: { children: ReactNode }) {
         ...prev.user,
         email: email.trim(),
         isAuthenticated: true,
+        isGuest: false,
       },
     }));
     return { ok: true };
@@ -223,7 +260,10 @@ export function SalistaProvider({ children }: { children: ReactNode }) {
     const res = await salistaApi.signUp(name, email, password);
     if (res.ok && res.data?.state) {
       setBackendMode('cloudflare');
-      setState(res.data.state);
+      setState({
+        ...res.data.state,
+        user: { ...res.data.state.user, isAuthenticated: true, isGuest: false },
+      });
       return { ok: true };
     }
     if (!res.networkError) {
@@ -236,16 +276,17 @@ export function SalistaProvider({ children }: { children: ReactNode }) {
         name: name.trim() || 'Cinema Fan',
         email: email.trim(),
         isAuthenticated: true,
+        isGuest: false,
       },
     }));
     return { ok: true };
   };
 
   const signOut = async () => {
-    setState((prev) => ({
-      ...prev,
-      user: { ...prev.user, isAuthenticated: false },
-    }));
+    setState({
+      ...EMPTY_SALISTA_STATE,
+      user: { ...EMPTY_SALISTA_STATE.user, isAuthenticated: false, isGuest: false },
+    });
     await salistaApi.signOut();
   };
 
@@ -258,6 +299,7 @@ export function SalistaProvider({ children }: { children: ReactNode }) {
     autoHideFiller?: boolean;
     saveWatchLocation?: boolean;
   }) => {
+    if (!requireAccount('customize your Watcher Profile and preferences')) return;
     setState((prev) => ({
       ...prev,
       user: {
@@ -292,6 +334,7 @@ export function SalistaProvider({ children }: { children: ReactNode }) {
   };
 
   const addScreening = (payload: AddScreeningPayload): string => {
+    if (!requireAccount('log movies and save watch-time photos')) return '';
     const nowDate = new Date();
     const defaultShort = nowDate.toLocaleDateString('en-US', {
       month: 'short',
@@ -421,6 +464,7 @@ export function SalistaProvider({ children }: { children: ReactNode }) {
     rating: number,
     movieMeta?: Partial<MovieItem>,
   ) => {
+    if (!requireAccount('rate movies and build your score history')) return;
     setState((prev) => {
       const exists = prev.movies.some((m) => m.id === movieId);
       const movies = exists
@@ -477,6 +521,7 @@ export function SalistaProvider({ children }: { children: ReactNode }) {
     photoUrl: string,
     movieMeta?: Partial<MovieItem>,
   ) => {
+    if (!requireAccount('upload watch-time photos')) return;
     setState((prev) => {
       const hasMemory = prev.memories.some((m) => m.mediaId === mediaId);
       if (hasMemory) {
@@ -534,6 +579,7 @@ export function SalistaProvider({ children }: { children: ReactNode }) {
   };
 
   const trackSeries = (series: SeriesItem) => {
+    if (!requireAccount('track TV shows and anime progress')) return;
     setState((prev) => {
       const exists = prev.series.some((s) => s.id === series.id);
       if (exists) {
@@ -574,6 +620,7 @@ export function SalistaProvider({ children }: { children: ReactNode }) {
     episodeId: string,
     fallbackSeries?: SeriesItem,
   ) => {
+    if (!requireAccount('check off watched episodes')) return;
     setState((prev) => {
       let baseSeries = prev.series;
       const exists = baseSeries.some((s) => s.id === seriesId);
@@ -702,6 +749,7 @@ export function SalistaProvider({ children }: { children: ReactNode }) {
     genre: string;
     posterUrl?: string;
   }) => {
+    if (!requireAccount('save movies and shows to your watchlist')) return;
     const newEntry: WatchlistEntry = {
       id: `wl-${Date.now()}`,
       mediaId: payload.mediaId,
@@ -753,6 +801,11 @@ export function SalistaProvider({ children }: { children: ReactNode }) {
       value={{
         state,
         backendMode,
+        isGuest,
+        guestGateFeature,
+        openGuestGate,
+        closeGuestGate,
+        requireAccount,
         stats,
         signInDemo,
         signIn,

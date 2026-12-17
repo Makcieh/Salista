@@ -24,7 +24,7 @@ import { readAndCompressImage } from '../utils/imageUpload';
 export function MovieDetailPage() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
-  const { state, updateMovieRating, updateWatchPhoto, addToWatchlist, removeMovie } = useSalista();
+  const { state, updateMovieRating, updateWatchPhoto, addToWatchlist, removeMovie, requireAccount } = useSalista();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [catalogMovie, setCatalogMovie] = useState<MovieItem | null>(null);
@@ -143,7 +143,9 @@ export function MovieDetailPage() {
                     type="button"
                     onClick={() => {
                       setShowMenu(false);
-                      navigate(logWatchUrl);
+                      if (requireAccount('log screenings and watch-time photos')) {
+                        navigate(logWatchUrl);
+                      }
                     }}
                     className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium text-[#F1F5F9] hover:bg-[#252A31]"
                   >
@@ -153,6 +155,8 @@ export function MovieDetailPage() {
                   <button
                     type="button"
                     onClick={() => {
+                      setShowMenu(false);
+                      if (!requireAccount('save movies to your watchlist')) return;
                       addToWatchlist({
                         mediaId: movie.id,
                         title: movie.title,
@@ -161,7 +165,6 @@ export function MovieDetailPage() {
                         genre: `${movie.genres[0] ?? 'Film'} • ${movie.overallRating.toFixed(1)}`,
                         posterUrl: movie.posterUrl,
                       });
-                      setShowMenu(false);
                       navigate('/watchlist');
                     }}
                     className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium text-[#F1F5F9] hover:bg-[#252A31]"
@@ -320,7 +323,11 @@ export function MovieDetailPage() {
               {memory ? (
                 <button
                   type="button"
-                  onClick={() => fileInputRef.current?.click()}
+                  onClick={() => {
+                    if (requireAccount('upload watch-time photos')) {
+                      fileInputRef.current?.click();
+                    }
+                  }}
                   className="w-full flex items-center justify-center gap-2 rounded-full bg-[#F59E0B] py-3 text-sm font-semibold text-[#2A1700] shadow-[0_6px_20px_rgba(245,158,11,0.25)] transition-all duration-120 ease-out hover:bg-[#FFC174] active:scale-[0.98]"
                 >
                   <Camera className="h-4 w-4 stroke-[2.2]" />
@@ -330,7 +337,11 @@ export function MovieDetailPage() {
                 <div className="grid grid-cols-2 gap-2.5">
                   <button
                     type="button"
-                    onClick={() => navigate(logWatchUrl)}
+                    onClick={() => {
+                      if (requireAccount('log movies and watch-time photos')) {
+                        navigate(logWatchUrl);
+                      }
+                    }}
                     className="flex items-center justify-center gap-1.5 rounded-full bg-[#F59E0B] py-3 text-xs font-semibold text-[#2A1700] transition hover:bg-[#FFC174]"
                   >
                     <Camera className="h-3.5 w-3.5" />
@@ -339,6 +350,7 @@ export function MovieDetailPage() {
                   <button
                     type="button"
                     onClick={() => {
+                      if (!requireAccount('save movies to your watchlist')) return;
                       addToWatchlist({
                         mediaId: movie.id,
                         title: movie.title,

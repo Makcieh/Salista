@@ -14,6 +14,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { BackButton } from '../components/BackButton';
+import { GuestBanner } from '../components/GuestBanner';
 import { MediaImage } from '../components/MediaImage';
 import { MobileShell } from '../components/MobileShell';
 import { salistaApi } from '../lib/api';
@@ -40,7 +41,7 @@ type VibeSuggestion = CatalogSearchItem & { kicker: string; tagline: string };
 
 export function ProfilePage() {
   const navigate = useNavigate();
-  const { state, stats, updateProfile, signOut } = useSalista();
+  const { state, stats, isGuest, requireAccount, updateProfile, signOut } = useSalista();
   const avatarInputRef = useRef<HTMLInputElement>(null);
 
   const [suggestions, setSuggestions] = useState<VibeSuggestion[]>([]);
@@ -76,6 +77,7 @@ export function ProfilePage() {
   }, [state.user.watcherType]);
 
   const openEditModal = () => {
+    if (!requireAccount('edit your display name, photo, and bio')) return;
     setEditName(state.user.name);
     setEditHandle(state.user.handle);
     setEditBio(state.user.bio);
@@ -146,6 +148,10 @@ export function ProfilePage() {
           </button>
         </header>
 
+        {isGuest && (
+          <GuestBanner message="Guest preview — sign up free to edit your profile, save your watcher vibe & preferences." />
+        )}
+
         {/* Hidden quick-change avatar input */}
         <input
           ref={avatarInputRef}
@@ -161,7 +167,11 @@ export function ProfilePage() {
             {/* Avatar with Amber Ring + Camera Tap Button */}
             <button
               type="button"
-              onClick={() => avatarInputRef.current?.click()}
+              onClick={() => {
+                if (requireAccount('upload a profile photo')) {
+                  avatarInputRef.current?.click();
+                }
+              }}
               aria-label="Change profile photo"
               className="relative h-[60px] w-[60px] shrink-0 rounded-full ring-2 ring-[#F59E0B] bg-[#3B2E1F] flex items-center justify-center font-display text-xl text-[#FFC174] group"
             >

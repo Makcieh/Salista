@@ -12,6 +12,7 @@ export const EMPTY_SALISTA_STATE: SalistaState = {
     autoHideFiller: false,
     saveWatchLocation: true,
     isAuthenticated: false,
+    isGuest: false,
     totalMoviesOffset: 0,
     totalPhotosOffset: 0,
     totalSeriesOffset: 0,

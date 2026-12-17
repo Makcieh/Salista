@@ -4,11 +4,9 @@ import { BrandPill } from '../components/BrandPill';
 import { MediaImage } from '../components/MediaImage';
 import { MobileShell } from '../components/MobileShell';
 import { salistaApi } from '../lib/api';
-import { useSalista } from '../store/SalistaContext';
 
 export function WelcomePage() {
   const navigate = useNavigate();
-  const { signInDemo } = useSalista();
   const [posters, setPosters] = useState<string[]>([]);
 
   useEffect(() => {
@@ -26,9 +24,8 @@ export function WelcomePage() {
     };
   }, []);
 
-  const handleGetStarted = async () => {
-    await signInDemo();
-    navigate('/home');
+  const handleGetStarted = () => {
+    navigate('/signup');
   };
 
   const columns = [0, 1, 2].map((colIdx) =>

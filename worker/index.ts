@@ -140,14 +140,24 @@ async function getAuthenticatedUser(
   return row ?? null;
 }
 
-async function requireActiveUser(
+async function requireRegisteredUser(
   c: Context<{ Bindings: Env }>,
-): Promise<SessionUserRow> {
+): Promise<SessionUserRow | null> {
   const authed = await getAuthenticatedUser(c);
-  if (authed) return authed;
-  const guest = await ensureGuestUser(c.env.DB);
-  await createSession(c, guest.id);
-  return guest;
+  if (!authed || authed.email === GUEST_EMAIL) {
+    return null;
+  }
+  return authed;
+}
+
+function guestForbiddenResponse(c: Context<{ Bindings: Env }>, feature = 'use this feature') {
+  return c.json(
+    {
+      error: `Create a free Salista account to ${feature}.`,
+      requiresAuth: true,
+    },
+    403,
+  );
 }
 
 async function loadUserState(
@@ -289,18 +299,21 @@ async function loadUserState(
     ? rawVibe
     : 'plot';
 
+  const isGuest = user.email === GUEST_EMAIL;
+
   return {
     user: {
-      name: user.name,
-      handle: (user.handle || '').trim() || defaultHandle,
+      name: isGuest ? 'Guest' : user.name,
+      handle: isGuest ? 'guest' : (user.handle || '').trim() || defaultHandle,
       bio: user.bio || '',
-      email: user.email === GUEST_EMAIL ? '' : user.email,
+      email: isGuest ? '' : user.email,
       avatarUrl: user.avatar_url,
       memberSince: createdYear,
       watcherType,
       autoHideFiller: Number(user.auto_hide_filler ?? 0) === 1,
       saveWatchLocation: Number(user.save_watch_location ?? 1) === 1,
       isAuthenticated,
+      isGuest,
       totalMoviesOffset: 0,
       totalPhotosOffset: 0,
       totalSeriesOffset: 0,
@@ -527,6 +540,10 @@ app.get('/api/catalog/series/:id', async (c) => {
 });
 
 app.post('/api/catalog/series/:id/ai-classify', async (c) => {
+  const registered = await requireRegisteredUser(c);
+  if (!registered) {
+    return guestForbiddenResponse(c, 'run on-demand AI episode analysis');
+  }
   const id = c.req.param('id');
   const body = await c.req
     .json<{ season?: number; page?: number; force?: boolean }>()
@@ -727,7 +744,8 @@ app.post('/api/auth/forgot-password', async (c) => {
 
 // Update Watcher Profile (name, handle, bio, avatar, watcher type, preferences)
 app.patch('/api/profile', async (c) => {
-  const user = await requireActiveUser(c);
+  const user = await requireRegisteredUser(c);
+  if (!user) return guestForbiddenResponse(c, 'customize your Watcher Profile');
   const body = await c.req.json<{
     name?: string;
     handle?: string;
@@ -815,7 +833,8 @@ app.patch('/api/profile', async (c) => {
    ============================ */
 
 app.post('/api/photos', async (c) => {
-  const user = await requireActiveUser(c);
+  const user = await requireRegisteredUser(c);
+  if (!user) return guestForbiddenResponse(c, 'upload watch-time photos');
   const contentType = c.req.header('content-type') || '';
 
   try {
@@ -876,7 +895,8 @@ app.get('/api/photos/:userId/:filename', async (c) => {
    ============================ */
 
 app.post('/api/screenings', async (c) => {
-  const user = await requireActiveUser(c);
+  const user = await requireRegisteredUser(c);
+  if (!user) return guestForbiddenResponse(c, 'log movies and watch photos');
   const body = await c.req.json<{
     mediaId?: string;
     title: string;
@@ -1043,7 +1063,8 @@ app.post('/api/screenings', async (c) => {
 });
 
 app.patch('/api/movies/:id/rating', async (c) => {
-  const user = await requireActiveUser(c);
+  const user = await requireRegisteredUser(c);
+  if (!user) return guestForbiddenResponse(c, 'rate movies');
   const movieId = c.req.param('id');
   const body = await c.req.json<{ rating: number; movie?: Partial<MovieItem> }>();
   const rating = Math.max(1, Math.min(5, Number(body.rating)));
@@ -1100,7 +1121,8 @@ app.patch('/api/movies/:id/rating', async (c) => {
 });
 
 app.patch('/api/movies/:id/photo', async (c) => {
-  const user = await requireActiveUser(c);
+  const user = await requireRegisteredUser(c);
+  if (!user) return guestForbiddenResponse(c, 'save watch-time photos');
   const movieId = c.req.param('id');
   const body = await c.req.json<{ photoUrl: string; movie?: Partial<MovieItem> }>();
   if (!body.photoUrl) {
@@ -1175,7 +1197,8 @@ app.patch('/api/movies/:id/photo', async (c) => {
 
 // Track a real catalog series (from Jikan / TVMaze) in D1
 app.post('/api/series/track', async (c) => {
-  const user = await requireActiveUser(c);
+  const user = await requireRegisteredUser(c);
+  if (!user) return guestForbiddenResponse(c, 'track TV shows and anime');
   const body = await c.req.json<{ series: SeriesItem }>();
   if (!body.series?.id || !body.series?.title) {
     return c.json({ error: 'Series payload is required' }, 400);
@@ -1187,7 +1210,8 @@ app.post('/api/series/track', async (c) => {
 });
 
 app.patch('/api/series/:seriesId/episodes/:episodeId/toggle', async (c) => {
-  const user = await requireActiveUser(c);
+  const user = await requireRegisteredUser(c);
+  if (!user) return guestForbiddenResponse(c, 'track watched episodes');
   const seriesId = c.req.param('seriesId');
   const episodeId = c.req.param('episodeId');
 
@@ -1238,7 +1262,8 @@ app.patch('/api/series/:seriesId/episodes/:episodeId/toggle', async (c) => {
 });
 
 app.patch('/api/series/:seriesId/status', async (c) => {
-  const user = await requireActiveUser(c);
+  const user = await requireRegisteredUser(c);
+  if (!user) return guestForbiddenResponse(c, 'update series status');
   const seriesId = c.req.param('seriesId');
 
   const show = await c.env.DB.prepare(
@@ -1268,7 +1293,8 @@ app.patch('/api/series/:seriesId/status', async (c) => {
 });
 
 app.delete('/api/movies/:id', async (c) => {
-  const user = await requireActiveUser(c);
+  const user = await requireRegisteredUser(c);
+  if (!user) return guestForbiddenResponse(c, 'manage your watched list');
   const movieId = c.req.param('id');
 
   await c.env.DB.batch([
@@ -1286,7 +1312,8 @@ app.delete('/api/movies/:id', async (c) => {
 });
 
 app.delete('/api/memories/:id', async (c) => {
-  const user = await requireActiveUser(c);
+  const user = await requireRegisteredUser(c);
+  if (!user) return guestForbiddenResponse(c, 'manage your photo diary');
   const memoryId = c.req.param('id');
 
   await c.env.DB.prepare(
@@ -1300,7 +1327,8 @@ app.delete('/api/memories/:id', async (c) => {
 });
 
 app.delete('/api/series/:seriesId', async (c) => {
-  const user = await requireActiveUser(c);
+  const user = await requireRegisteredUser(c);
+  if (!user) return guestForbiddenResponse(c, 'manage tracked series');
   const seriesId = c.req.param('seriesId');
 
   await c.env.DB.batch([
@@ -1318,7 +1346,8 @@ app.delete('/api/series/:seriesId', async (c) => {
 });
 
 app.post('/api/watchlist', async (c) => {
-  const user = await requireActiveUser(c);
+  const user = await requireRegisteredUser(c);
+  if (!user) return guestForbiddenResponse(c, 'save titles to your watchlist');
   const body = await c.req.json<{
     mediaId?: string;
     seriesId?: string;
@@ -1366,7 +1395,8 @@ app.post('/api/watchlist', async (c) => {
 });
 
 app.delete('/api/watchlist/:id', async (c) => {
-  const user = await requireActiveUser(c);
+  const user = await requireRegisteredUser(c);
+  if (!user) return guestForbiddenResponse(c, 'manage your watchlist');
   const id = c.req.param('id');
 
   await c.env.DB.prepare('DELETE FROM watchlist WHERE user_id = ? AND id = ?')

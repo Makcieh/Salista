@@ -40,7 +40,7 @@ function formatNowLabel(): string {
 export function AddMoviePage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { state, addScreening } = useSalista();
+  const { state, isGuest, addScreening } = useSalista();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const initialType = (searchParams.get('type') as MediaType) || 'movie';
@@ -338,6 +338,45 @@ export function AddMoviePage() {
     setSaving(false);
     navigate(`/movie/${savedId}`);
   };
+
+  if (isGuest) {
+    return (
+      <MobileShell>
+        <div className="animate-salista-enter px-5 pt-5 pb-10 space-y-6">
+          <BackButton />
+          <div className="rounded-3xl bg-[#171C22] border border-[#334155]/70 p-6 text-center space-y-4">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#3B2E1F] text-[#FFC174]">
+              <Camera className="h-5 w-5" />
+            </div>
+            <div>
+              <h1 className="font-display text-xl text-[#F1F5F9]">
+                Sign up to log screenings
+              </h1>
+              <p className="mt-1.5 text-xs leading-relaxed text-[#94A3B8]">
+                Create a free Salista account to rate movies, save watch-time photos, and build your personal cinema timeline.
+              </p>
+            </div>
+            <div className="space-y-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => navigate('/signup')}
+                className="w-full rounded-full bg-[#F59E0B] py-3 text-sm font-semibold text-[#2A1700] hover:bg-[#FFC174] transition"
+              >
+                Create Free Account
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('/signin')}
+                className="w-full rounded-full bg-[#1B2026] border border-[#334155] py-3 text-sm font-semibold text-[#F1F5F9] hover:bg-[#252A31] transition"
+              >
+                Sign In
+              </button>
+            </div>
+          </div>
+        </div>
+      </MobileShell>
+    );
+  }
 
   return (
     <MobileShell>

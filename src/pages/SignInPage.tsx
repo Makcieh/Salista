@@ -136,18 +136,22 @@ export function SignInPage() {
           <div className="my-6 flex items-center gap-3">
             <div className="h-px flex-1 bg-[#334155]/70" />
             <span className="text-xs font-medium text-[#94A3B8]">
-              or continue as guest
+              or explore first
             </span>
             <div className="h-px flex-1 bg-[#334155]/70" />
           </div>
 
           <button
             type="button"
+            disabled={submitting}
             onClick={handleGuest}
-            className="w-full rounded-full bg-[#1B2026] border border-[#334155] py-3 text-sm font-semibold text-[#F1F5F9] hover:bg-[#252A31] transition active:scale-[0.98]"
+            className="w-full rounded-full bg-[#1B2026] border border-[#334155] py-3 text-sm font-semibold text-[#F1F5F9] hover:bg-[#252A31] transition active:scale-[0.98] disabled:opacity-60"
           >
-            Continue without account
+            Continue as Guest
           </button>
+          <p className="mt-2 text-center text-[11px] text-[#94A3B8]">
+            Browse &amp; preview Plot vs. Filler guides. Sign up to save ratings, photos &amp; lists.
+          </p>
         </div>
 
         <p className="mt-8 text-center text-sm text-[#94A3B8]">

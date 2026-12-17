@@ -12,7 +12,7 @@ type QueueFilter = 'All' | 'Movies' | 'Series';
 
 export function WatchlistPage() {
   const navigate = useNavigate();
-  const { state, addToWatchlist, removeFromWatchlist } = useSalista();
+  const { state, isGuest, requireAccount, addToWatchlist, removeFromWatchlist } = useSalista();
   const [filter, setFilter] = useState<QueueFilter>('All');
   const [showAddModal, setShowAddModal] = useState(false);
 
@@ -99,13 +99,23 @@ export function WatchlistPage() {
 
           <button
             type="button"
-            onClick={() => setShowAddModal(true)}
+            onClick={() => {
+              if (requireAccount('add titles to your watchlist')) {
+                setShowAddModal(true);
+              }
+            }}
             aria-label="Add to watchlist"
             className="flex h-10 w-10 items-center justify-center rounded-full bg-[#F59E0B] text-[#2A1700] shadow-[0_6px_18px_rgba(245,158,11,0.3)] transition hover:bg-[#FFC174] active:scale-95"
           >
             <Plus className="h-5 w-5 stroke-[2.4]" />
           </button>
         </header>
+
+        {isGuest && (
+          <div className="rounded-2xl bg-[#3B2E1F]/70 border border-[#F59E0B]/40 p-3.5 text-xs text-[#F6E2D3]">
+            Sign up free to build and sync your Watchlist Queue across devices.
+          </div>
+        )}
 
         <div className="flex items-center gap-2">
           {(

@@ -34,7 +34,7 @@ export function SignUpPage() {
       <div className="animate-salista-enter flex-1 flex flex-col justify-between px-5 pt-5 pb-8">
         <div>
           <header className="flex items-center justify-between">
-            <BackButton to="/signin" />
+            <BackButton />
             <BrandPill size="sm" />
             <div className="w-10" aria-hidden />
           </header>

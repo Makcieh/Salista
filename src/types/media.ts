@@ -110,6 +110,7 @@ export interface UserProfile {
   autoHideFiller: boolean;
   saveWatchLocation: boolean;
   isAuthenticated: boolean;
+  isGuest: boolean;
   totalMoviesOffset: number;
   totalPhotosOffset: number;
   totalSeriesOffset: number;

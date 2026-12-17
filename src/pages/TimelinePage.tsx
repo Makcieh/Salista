@@ -8,7 +8,7 @@ import { useSalista } from '../store/SalistaContext';
 
 export function TimelinePage() {
   const navigate = useNavigate();
-  const { state, removeMemory } = useSalista();
+  const { state, requireAccount, removeMemory } = useSalista();
   const [selectedMonth, setSelectedMonth] = useState<string>('All Memories');
 
   const months = useMemo(() => {
@@ -39,7 +39,11 @@ export function TimelinePage() {
 
           <button
             type="button"
-            onClick={() => navigate('/add-movie')}
+            onClick={() => {
+              if (requireAccount('upload watch-time photos')) {
+                navigate('/add-movie');
+              }
+            }}
             aria-label="Add watch photo"
             className="flex h-10 w-10 items-center justify-center rounded-full bg-[#F59E0B] text-[#2A1700] shadow-[0_6px_18px_rgba(245,158,11,0.3)] transition hover:bg-[#FFC174] active:scale-95"
           >
@@ -84,7 +88,11 @@ export function TimelinePage() {
             </div>
             <button
               type="button"
-              onClick={() => navigate('/add-movie')}
+              onClick={() => {
+                if (requireAccount('save watch-time photos')) {
+                  navigate('/add-movie');
+                }
+              }}
               className="rounded-full bg-[#F59E0B] px-5 py-2.5 text-xs font-semibold text-[#2A1700] hover:bg-[#FFC174] transition"
             >
               Log First Watch Photo

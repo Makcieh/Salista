@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { SignUpGateModal } from './components/SignUpGateModal';
 import { SalistaProvider } from './store/SalistaContext';
 import { WelcomePage } from './pages/WelcomePage';
 import { SignInPage } from './pages/SignInPage';
@@ -29,6 +30,7 @@ export function App() {
     <SalistaProvider>
       <BrowserRouter>
         <ScrollToTop />
+        <SignUpGateModal />
         <Routes>
           {/* Onboarding & Auth */}
           <Route path="/" element={<WelcomePage />} />

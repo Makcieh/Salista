@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Plus, Star, Zap, ChevronRight, Camera, Search } from 'lucide-react';
+import { Plus, Star, Zap, ChevronRight, Camera, Search, Lock } from 'lucide-react';
+import { GuestBanner } from '../components/GuestBanner';
 import { MediaImage } from '../components/MediaImage';
 import { MobileShell } from '../components/MobileShell';
 import { salistaApi } from '../lib/api';
@@ -13,7 +14,7 @@ const DISCOVER_TABS: DiscoverTab[] = ['All', 'Movies', 'Series', 'Anime'];
 
 export function HomePage() {
   const navigate = useNavigate();
-  const { state, stats } = useSalista();
+  const { state, stats, isGuest, requireAccount } = useSalista();
   const [activeTab, setActiveTab] = useState<DiscoverTab>('All');
   const [trending, setTrending] = useState<CatalogSearchItem[]>([]);
   const [loadingTrending, setLoadingTrending] = useState(true);
@@ -84,13 +85,23 @@ export function HomePage() {
 
           <button
             type="button"
-            onClick={() => navigate('/add-movie')}
+            onClick={() => {
+              if (requireAccount('log movies and watch-time photos')) {
+                navigate('/add-movie');
+              }
+            }}
             className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#F59E0B] px-3.5 py-2 text-xs font-semibold text-[#2A1700] shadow-[0_6px_18px_rgba(245,158,11,0.28)] transition-all duration-120 ease-out hover:bg-[#FFC174] active:scale-95"
           >
-            <Plus className="h-3.5 w-3.5 stroke-[2.6]" />
+            {isGuest ? (
+              <Lock className="h-3.5 w-3.5 stroke-[2.4]" />
+            ) : (
+              <Plus className="h-3.5 w-3.5 stroke-[2.6]" />
+            )}
             Add Movie
           </button>
         </header>
+
+        {isGuest && <GuestBanner />}
 
         {/* Dashboard Section */}
         <section aria-labelledby="dashboard-heading" className="space-y-3">
@@ -238,7 +249,11 @@ export function HomePage() {
               </div>
               <button
                 type="button"
-                onClick={() => navigate('/add-movie')}
+                onClick={() => {
+                  if (requireAccount('log movies and save watch-time photos')) {
+                    navigate('/add-movie');
+                  }
+                }}
                 className="shrink-0 rounded-full bg-[#252A31] border border-[#334155] px-3 py-1.5 text-xs font-semibold text-[#FFC174] hover:bg-[#30353C]"
               >
                 Log now

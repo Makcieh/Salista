@@ -7,13 +7,14 @@ import {
   Star,
   Zap,
 } from 'lucide-react';
+import { GuestBanner } from '../components/GuestBanner';
 import { MediaImage } from '../components/MediaImage';
 import { MobileShell } from '../components/MobileShell';
 import { useSalista } from '../store/SalistaContext';
 
 export function LibraryPage() {
   const navigate = useNavigate();
-  const { state, stats, backendMode, signOut } = useSalista();
+  const { state, stats, backendMode, isGuest, requireAccount, signOut } = useSalista();
 
   const nextWatchlistItem = state.watchlist[0];
   const latestMemory = state.memories[0];
@@ -55,11 +56,18 @@ export function LibraryPage() {
           </Link>
         </header>
 
+        {isGuest && <GuestBanner />}
+
         {/* High-Contrast 2-Column Bento Grid */}
         <section aria-label="Library overview" className="grid grid-cols-2 gap-3">
-          <Link
-            to="/add-movie"
-            className="flex flex-col justify-between rounded-2xl bg-[#171C22] border border-[#334155]/65 p-4 min-h-[128px] transition hover:border-[#F59E0B]/50"
+          <button
+            type="button"
+            onClick={() => {
+              if (requireAccount('log movies and watch-time photos')) {
+                navigate('/add-movie');
+              }
+            }}
+            className="text-left flex flex-col justify-between rounded-2xl bg-[#171C22] border border-[#334155]/65 p-4 min-h-[128px] transition hover:border-[#F59E0B]/50"
           >
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-[#CBD5E1]">Movies</span>
@@ -75,7 +83,7 @@ export function LibraryPage() {
                 Watched &amp; rated
               </p>
             </div>
-          </Link>
+          </button>
 
           <Link
             to="/timeline"
@@ -166,12 +174,17 @@ export function LibraryPage() {
             <h2 className="font-display text-[19px] text-[#F1F5F9]">
               Watch Memories
             </h2>
-            <Link
-              to="/add-movie"
+            <button
+              type="button"
+              onClick={() => {
+                if (requireAccount('log watch memories and photos')) {
+                  navigate('/add-movie');
+                }
+              }}
               className="text-xs font-semibold text-[#FFC174] hover:text-[#F59E0B] transition"
             >
               + Log new
-            </Link>
+            </button>
           </div>
 
           {!latestMemory ? (
@@ -264,14 +277,24 @@ export function LibraryPage() {
               {state.user.email || 'Guest session'}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={handleSignOut}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#DC2626] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#B91C1C] active:scale-95"
-          >
-            <LogOut className="h-3.5 w-3.5" />
-            Sign Out
-          </button>
+          {isGuest ? (
+            <button
+              type="button"
+              onClick={() => navigate('/signup')}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#F59E0B] px-4 py-2 text-xs font-semibold text-[#2A1700] transition hover:bg-[#FFC174] active:scale-95"
+            >
+              Create Account
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={handleSignOut}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#DC2626] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#B91C1C] active:scale-95"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              Sign Out
+            </button>
+          )}
         </section>
       </div>
     </MobileShell>
