@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { BrandPill } from '../components/BrandPill';
 import { MediaImage } from '../components/MediaImage';
 import { MobileShell } from '../components/MobileShell';
 import { salistaApi } from '../lib/api';
@@ -66,9 +65,13 @@ export function WelcomePage() {
         </div>
 
         {/* Centered Dark Rounded Bottom Sheet */}
-        <section className="animate-sheet-up relative z-10 -mt-12 flex-1 rounded-t-[24px] border-t border-[#334155]/70 bg-[#171C22]/96 px-6 pt-6 pb-8 text-center flex flex-col justify-between">
+        <section className="animate-sheet-up relative z-10 -mt-12 flex-1 rounded-t-[24px] border-t border-[#334155]/70 bg-[#171C22]/96 px-6 pt-5 pb-8 text-center flex flex-col justify-between">
           <div className="flex flex-col items-center">
-            <BrandPill />
+            <img
+              src="/salista-logo.png"
+              alt="Salista"
+              className="h-11 w-auto object-contain select-none drop-shadow-[0_8px_20px_rgba(0,0,0,0.45)]"
+            />
 
             <h1 className="mt-4 font-display text-[30px] leading-[36px] tracking-[-0.25px] text-[#F1F5F9]">
               Your Cinema Memories Start Right Here
