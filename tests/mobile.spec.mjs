@@ -610,7 +610,10 @@ test('New viewers can skip onboarding and replay from Profile without repeating 
   await expect(page).toHaveURL(/\/home$/);
   await page.getByRole('link',{name:'View profile'}).click();
   await page.getByRole('link',{name:'Replay tour'}).click();
-  await page.keyboard.press('Escape');
+  // The router can still be showing Profile when the click resolves.
+  const closeTour = page.getByRole('link',{name:'Close tour'});
+  await expect(closeTour).toBeVisible();
+  await closeTour.press('Escape');
   await expect(page).toHaveURL(/\/profile$/);
   await page.getByRole('link',{name:'Replay tour'}).click();
   await page.getByRole('button',{name:'Next'}).click();
