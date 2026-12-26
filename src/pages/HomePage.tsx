@@ -1,405 +1,225 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Plus, Star, Zap, ChevronRight, Camera, Search, Lock } from 'lucide-react';
-import { GuestBanner } from '../components/GuestBanner';
+import { ArrowRight, Bookmark, Camera, ChevronRight, Clapperboard, Compass, Film, Plus, RefreshCw, Tv } from 'lucide-react';
+import { DiaryActivity } from '../components/DiaryActivity';
 import { MediaImage } from '../components/MediaImage';
+import { categories, MediaRail, PosterLink, typeLabels } from '../components/MediaRail';
 import { MobileShell } from '../components/MobileShell';
-import { salistaApi } from '../lib/api';
+import { Spotlight } from '../components/Spotlight';
+import { watchedFilms, memoryArt, memoryPath } from '../utils/diary';
+import { useTrending } from '../lib/useTrending';
 import { useSalista } from '../store/SalistaContext';
-import type { CatalogSearchItem } from '../types/media';
+import type { CatalogSearchItem, MediaType } from '../types/media';
 
-type DiscoverTab = 'All' | 'Movies' | 'Series' | 'Anime';
-
-const DISCOVER_TABS: DiscoverTab[] = ['All', 'Movies', 'Series', 'Anime'];
-
-export function HomePage() {
-  const navigate = useNavigate();
-  const { state, stats, isGuest, requireAccount } = useSalista();
-  const [activeTab, setActiveTab] = useState<DiscoverTab>('All');
-  const [trending, setTrending] = useState<CatalogSearchItem[]>([]);
-  const [loadingTrending, setLoadingTrending] = useState(true);
-
-  useEffect(() => {
-    let active = true;
-    void salistaApi.getTrendingCatalog().then((res) => {
-      if (!active) return;
-      if (res.ok && res.data?.results) {
-        setTrending(res.data.results);
+function Trending({ items }: { items: CatalogSearchItem[] }) {
+  const [category, setCategory] = useState<MediaType | 'all'>('all');
+  const visible = items.filter((item) => category === 'all' || item.mediaType === category);
+  return (
+    <MediaRail title="Trending now" resetOn={category}
+      action={
+        <Link className="ui-link" to={category === 'all' ? '/search' : `/search?type=${category}`}>
+          See all <ChevronRight size={16} />
+        </Link>
       }
-      setLoadingTrending(false);
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  const activeSeries = state.series.find((s) => s.status === 'watching') ?? state.series[0];
-  const activeCanonTotal = activeSeries ? Math.max(1, activeSeries.counts.canon) : 0;
-  const activeCanonWatched = activeSeries
-    ? activeSeries.episodes.filter(
-        (e) => e.watched && (e.classification === 'canon' || e.classification === 'mixed'),
-      ).length
-    : 0;
-  const nextEpisode = activeSeries?.episodes.find((e) => !e.watched);
-
-  const movieMemories = useMemo(
-    () => state.memories.filter((m) => m.mediaType === 'movie').slice(0, 3),
-    [state.memories],
+      filters={
+        <div className="media-filters" role="group" aria-label="Trending categories">
+          {categories.map(([key, label]) => (
+            <button key={key} aria-pressed={category === key} onClick={() => setCategory(key)}>{label}</button>
+          ))}
+        </div>
+      }
+    >
+      {visible.length ? visible.map((item) => (
+        <PosterLink key={item.id} item={item}
+          caption={[item.year, typeLabels[item.mediaType]].filter(Boolean).join(' · ')} />
+      )) : (
+        <p className="empty-filter">No trending titles in this category yet.</p>
+      )}
+    </MediaRail>
   );
+}
 
-  const discoverCards = useMemo(() => {
-    if (activeTab === 'All') return trending.slice(0, 8);
-    if (activeTab === 'Movies') return trending.filter((i) => i.mediaType === 'movie');
-    if (activeTab === 'Anime') return trending.filter((i) => i.mediaType === 'anime');
-    return trending.filter((i) => i.mediaType === 'series');
-  }, [activeTab, trending]);
-
-  const userInitial = (state.user.name || 'S').trim().charAt(0).toUpperCase();
+function RecentlyWatched() {
+  const { state } = useSalista();
+  const movies = watchedFilms(state);
+  if (!movies.length) return null;
 
   return (
-    <MobileShell showNav>
-      <div className="animate-salista-enter px-5 pt-5 space-y-6">
-        {/* Top Header */}
-        <header className="flex items-center justify-between gap-3">
-          <Link to="/profile" className="flex items-center gap-3 min-w-0 group">
-            <div className="h-10 w-10 shrink-0 overflow-hidden rounded-full border border-[#FFC174]/45 bg-[#3B2E1F] flex items-center justify-center font-display text-sm text-[#FFC174]">
-              {state.user.avatarUrl ? (
-                <MediaImage
-                  src={state.user.avatarUrl}
-                  alt={state.user.name}
-                  className="h-full w-full object-cover"
-                />
-              ) : (
-                userInitial
-              )}
-            </div>
+    <MediaRail title="Recently watched"
+      action={<Link className="ui-link" to="/library">Library <ChevronRight size={16} /></Link>}>
+      {movies.slice(0, 12).map((item) => (
+        <PosterLink key={item.id} item={item} score={item.userRating}
+          to={item.path}
+          caption={item.watchedDateShort || item.releaseYear || typeLabels[item.mediaType]} />
+      ))}
+    </MediaRail>
+  );
+}
+
+function PosterStack({ items }: { items: CatalogSearchItem[] }) {
+  const posters = items.filter(item => item.posterUrl);
+  const art = posters.length >= 7 ? posters.slice(-3) : posters;
+  return (
+    <div className="poster-stack" aria-hidden="true">
+      {[art[0], art[2], art[1]].map((item, index) => (
+        <div key={index}>
+          <MediaImage src={item?.posterUrl || ''} alt="" priority className="size-full object-cover" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function GettingStarted({ guest }: { guest: boolean }) {
+  const { items, status, retry } = useTrending();
+  return (
+    <>
+      <section className="start-diary">
+        <PosterStack items={items} />
+        <div className="start-copy">
+          <p className="feature-label"><Clapperboard size={17} /> Cinema diary</p>
+          {guest ? <h1>Remember every movie night.</h1> : <h2>What did you watch last?</h2>}
+          <p>{guest ? 'Keep your ratings, photos and episode progress in one place.'
+            : 'Log your first movie to start your personal dashboard.'}</p>
+          <div className="start-actions">
+            <Link className="ui-button ui-primary" to={guest ? '/signup' : '/add-movie'}>
+              {guest ? 'Create account' : 'Log a movie'} <ArrowRight size={16} />
+            </Link>
+            <Link className="ui-button" to={guest ? '/search' : '/search?track=1'}>
+              {guest ? 'Discover' : 'Track a show'}
+            </Link>
+          </div>
+        </div>
+      </section>
+      {status === 'loading' ? (
+        <div className="loading-rail" role="status" aria-label="Loading trending titles">
+          {Array.from({ length: 7 }, (_, i) => <div key={i} className="skeleton" />)}
+        </div>
+      ) : items.length ? (
+        <Trending items={items} />
+      ) : (
+        <section className="catalog-message" role="status">
+          <h2 className="ui-heading">
+            {status === 'error' ? 'Couldn’t load trending titles' : 'No trending titles yet'}
+          </h2>
+          <div className="flex items-center justify-center gap-4">
+            <button className="ui-button" onClick={retry}><RefreshCw size={16} /> Retry</button>
+            <Link className="ui-link" to="/search">Search titles <ArrowRight size={16} /></Link>
+          </div>
+        </section>
+      )}
+    </>
+  );
+}
+
+function DashboardTotals() {
+  const { stats, state } = useSalista();
+  const episodes = state.series.reduce((sum, show) => sum + show.watchedEpisodes, 0);
+  const metrics = [
+    { label: stats.watchedMoviesCount === 1 ? 'Movie' : 'Movies', count: stats.watchedMoviesCount, icon: Film, to: '/tracker?tab=watched&type=movie' },
+    { label: episodes === 1 ? 'Episode' : 'Episodes', count: episodes, icon: Tv, to: '/tracker' },
+    { label: state.memories.length === 1 ? 'Memory' : 'Memories', count: state.memories.length, icon: Camera, to: '/library' },
+    { label: 'Watchlist', count: stats.watchlistBadgeCount, icon: Bookmark, to: '/watchlist' },
+  ];
+  return (
+    <section className="dashboard-totals" aria-label="Your totals">
+      {metrics.map(({label, count, icon: Icon, to}) => (
+        <Link key={label} to={to}>
+          <span><Icon size={20} /></span>
+          <strong>{count.toLocaleString()}</strong>
+          <p>{label}</p>
+        </Link>
+      ))}
+    </section>
+  );
+}
+
+function NextWatch() {
+  const { state } = useSalista();
+  const watching = state.series.filter(show => show.status === 'watching').slice(0, 4);
+  if (watching.length) return <Spotlight key={watching[0].id} items={watching} />;
+
+  const queued = state.watchlist[0];
+  const memory = state.memories[0];
+  const art = queued ? queued.posterUrl : memory ? memory.photoUrl || memoryArt(memory, state) : '';
+  const to = queued ? '/watchlist' : memory ? memoryPath(memory.id) : '/search';
+  return (
+    <Link className="dashboard-pick" to={to}>
+      {art && <MediaImage src={art} alt="" priority className="pick-image" />}
+      <div>
+        <p className="feature-label">
+          {queued ? <Bookmark size={16} /> : memory ? <Camera size={16} /> : <Compass size={16} />}
+          {queued ? 'From your watchlist' : memory ? 'Latest memory' : 'Discover'}
+        </p>
+        <h2>{queued?.title || memory?.title || 'Find your next watch'}</h2>
+        <span className="ui-button ui-primary">
+          {queued ? 'Open watchlist' : memory ? 'View memory' : 'Browse titles'} <ArrowRight size={16} />
+        </span>
+      </div>
+    </Link>
+  );
+}
+
+function PersonalDashboard() {
+  const { state } = useSalista();
+  const memories = state.memories.filter(memory => memory.photoUrl).slice(0, 9);
+
+  return (
+    <>
+      <DashboardTotals />
+      <div className="dashboard-grid">
+        <NextWatch />
+        <DiaryActivity memories={state.memories} />
+      </div>
+      <RecentlyWatched />
+      {memories.length > 0 && (
+        <MediaRail title="Watch memories" photos
+          action={<Link className="ui-link" to="/timeline">Timeline <ChevronRight size={16} /></Link>}>
+          {memories.map((memory) => (
+            <Link key={memory.id} className="memory-link"
+              to={memoryPath(memory.id)}>
+              <MediaImage src={memory.photoUrl} alt="" className="size-full object-cover" />
+              <div>
+                <p className="truncate">{memory.title}</p>
+                <span>{memory.shortDate}</span>
+              </div>
+            </Link>
+          ))}
+        </MediaRail>
+      )}
+    </>
+  );
+}
+
+export function HomePage() {
+  const { state, isGuest, loadingAccount } = useSalista();
+  const navigate = useNavigate();
+  if (loadingAccount) return (
+    <MobileShell showNav home>
+      <div className="home-page dashboard" role="status" aria-label="Loading Home">
+        <div className="skeleton h-12 w-48 rounded-xl" />
+        <div className="skeleton h-24 rounded-2xl" />
+        <div className="skeleton h-60 rounded-2xl" />
+      </div>
+    </MobileShell>
+  );
+  const active = state.memories.length || state.series.length || state.movies.length || state.watchlist.length;
+
+  return (
+    <MobileShell showNav home>
+      <div className="home-page dashboard">
+        {!isGuest && (
+          <header className="home-welcome">
             <div className="min-w-0">
-              <p className="text-[11px] font-medium text-[#94A3B8] leading-tight">
-                Welcome back
-              </p>
-              <p className="truncate font-semibold text-[15px] text-[#F1F5F9] group-hover:text-[#FFC174] transition">
-                {state.user.name || 'Cinema Fan'}
-              </p>
+              <p>Welcome back, <strong>{state.user.name}</strong></p>
+              <h1>Your dashboard</h1>
             </div>
-          </Link>
-
-          <button
-            type="button"
-            onClick={() => {
-              if (requireAccount('log movies and watch-time photos')) {
-                navigate('/add-movie');
-              }
-            }}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#F59E0B] px-3.5 py-2 text-xs font-semibold text-[#2A1700] shadow-[0_6px_18px_rgba(245,158,11,0.28)] transition-all duration-120 ease-out hover:bg-[#FFC174] active:scale-95"
-          >
-            {isGuest ? (
-              <Lock className="h-3.5 w-3.5 stroke-[2.4]" />
-            ) : (
-              <Plus className="h-3.5 w-3.5 stroke-[2.6]" />
-            )}
-            Add Movie
-          </button>
-        </header>
-
-        {isGuest && <GuestBanner />}
-
-        {/* Dashboard Section */}
-        <section aria-labelledby="dashboard-heading" className="space-y-3">
-          <div className="flex items-center justify-between">
-            <h2
-              id="dashboard-heading"
-              className="font-display text-[19px] leading-[24px] text-[#F1F5F9]"
-            >
-              Dashboard
-            </h2>
-            <span className="text-xs font-medium text-[#94A3B8]">Your log</span>
-          </div>
-
-          {/* 3-Column Stats */}
-          <div className="grid grid-cols-3 gap-2.5">
-            <div className="rounded-2xl bg-[#171C22] border border-[#334155]/55 p-3">
-              <p className="text-[11px] font-medium text-[#94A3B8]">Watched</p>
-              <p className="mt-1 font-display text-[22px] leading-tight text-[#F1F5F9] font-mono-tabular">
-                {stats.watchedMoviesCount}
-              </p>
-              <p className="mt-1 text-[11px] font-medium text-[#10B981]">
-                {stats.watchedMoviesCount === 0 ? 'Start logging' : 'Movies logged'}
-              </p>
-            </div>
-
-            <Link
-              to="/timeline"
-              className="rounded-2xl bg-[#171C22] border border-[#334155]/55 p-3 transition hover:border-[#F59E0B]/40"
-            >
-              <p className="text-[11px] font-medium text-[#94A3B8]">Photos</p>
-              <p className="mt-1 font-display text-[22px] leading-tight text-[#FFC174] font-mono-tabular">
-                {stats.photosCount}
-              </p>
-              <p className="mt-1 text-[11px] font-medium text-[#94A3B8]">
-                {stats.photosCount === 0 ? 'Watch diary' : `${stats.photoRatioPercent}% logged`}
-              </p>
-            </Link>
-
-            <div className="rounded-2xl bg-[#171C22] border border-[#334155]/55 p-3">
-              <p className="text-[11px] font-medium text-[#94A3B8]">Avg Score</p>
-              <p className="mt-1 font-display text-[22px] leading-tight text-[#F1F5F9] font-mono-tabular">
-                {stats.avgScore}
-              </p>
-              <p className="mt-1 text-[11px] font-medium text-[#FFC174]">
-                Out of 5.0
-              </p>
-            </div>
-          </div>
-
-          {/* Active Series Plot-Progress Card OR Clean Prompt */}
-          {activeSeries ? (
-            <Link
-              to={`/episode-guide/${activeSeries.id}`}
-              className="block rounded-2xl bg-[#171C22] border border-[#334155]/60 p-3.5 transition-all duration-150 hover:border-[#10B981]/50 hover:bg-[#1B2026]"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <Zap className="h-4 w-4 shrink-0 text-[#10B981] fill-[#10B981]/25" />
-                  <span className="truncate text-sm font-semibold text-[#F1F5F9]">
-                    {activeSeries.title}
-                  </span>
-                </div>
-                <span className="shrink-0 font-mono-tabular text-xs font-medium text-[#A7F3D0]">
-                  {activeCanonWatched}/{activeCanonTotal} Plot
-                </span>
-              </div>
-
-              <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-[#30353C]">
-                <div
-                  className="h-full rounded-full bg-[#10B981] transition-all duration-300"
-                  style={{
-                    width: `${Math.min(100, Math.round((activeCanonWatched / activeCanonTotal) * 100))}%`,
-                  }}
-                />
-              </div>
-
-              <div className="mt-2.5 flex items-center justify-between gap-2 text-xs">
-                <span className="truncate text-[#94A3B8]">
-                  {nextEpisode
-                    ? `Next: ${nextEpisode.code} (${nextEpisode.classification === 'filler' ? 'Filler — Safe to skip' : nextEpisode.classification === 'recap' ? 'Recap — Safe to skip' : 'Plot Canon'})`
-                    : 'All loaded episodes checked'}
-                </span>
-                <span className="inline-flex shrink-0 items-center gap-0.5 font-semibold text-[#FFC174]">
-                  Open Guide
-                  <ChevronRight className="h-3.5 w-3.5" />
-                </span>
-              </div>
-            </Link>
-          ) : (
-            <Link
-              to="/search?type=anime"
-              className="flex items-center justify-between gap-3 rounded-2xl bg-[#171C22] border border-dashed border-[#334155] p-3.5 transition hover:border-[#10B981]/60 hover:bg-[#1B2026]"
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#064E3B] text-[#10B981]">
-                  <Zap className="h-4 w-4 fill-current" />
-                </span>
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold text-[#F1F5F9]">
-                    Spot Plot vs. Filler Episodes
-                  </p>
-                  <p className="mt-0.5 text-xs text-[#94A3B8]">
-                    Search Naruto, One Piece, Bleach, or any anime/TV show
-                  </p>
-                </div>
-              </div>
-              <ChevronRight className="h-4 w-4 shrink-0 text-[#FFC174]" />
-            </Link>
-          )}
-        </section>
-
-        {/* Movies You Watched */}
-        <section aria-labelledby="watched-heading" className="space-y-3">
-          <div className="flex items-center justify-between">
-            <h2
-              id="watched-heading"
-              className="font-display text-[19px] leading-[24px] text-[#F1F5F9]"
-            >
-              Movies You Watched
-            </h2>
-            {movieMemories.length > 0 && (
-              <Link
-                to="/library"
-                className="text-xs font-semibold text-[#FFC174] hover:text-[#F59E0B] transition"
-              >
-                See all
-              </Link>
-            )}
-          </div>
-
-          {movieMemories.length === 0 ? (
-            <div className="rounded-2xl bg-[#171C22] border border-[#334155]/60 p-4 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3 min-w-0">
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#3B2E1F] text-[#FFC174]">
-                  <Camera className="h-4 w-4" />
-                </span>
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold text-[#F1F5F9]">
-                    No screenings logged yet
-                  </p>
-                  <p className="mt-0.5 text-xs text-[#94A3B8]">
-                    Rate your next movie and save a watch-night photo.
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  if (requireAccount('log movies and save watch-time photos')) {
-                    navigate('/add-movie');
-                  }
-                }}
-                className="shrink-0 rounded-full bg-[#252A31] border border-[#334155] px-3 py-1.5 text-xs font-semibold text-[#FFC174] hover:bg-[#30353C]"
-              >
-                Log now
-              </button>
-            </div>
-          ) : (
-            <div className="space-y-2.5">
-              {movieMemories.map((mem) => (
-                <Link
-                  key={mem.id}
-                  to={`/movie/${mem.mediaId}`}
-                  className="flex items-center gap-3 rounded-2xl bg-[#171C22] border border-[#334155]/55 p-2.5 transition-all duration-150 hover:border-[#F59E0B]/40 hover:bg-[#1B2026]"
-                >
-                  <div className="h-14 w-14 shrink-0 overflow-hidden rounded-xl bg-[#252A31]">
-                    <MediaImage
-                      src={mem.photoUrl}
-                      alt={mem.title}
-                      className="h-full w-full object-cover"
-                    />
-                  </div>
-
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-[15px] font-semibold text-[#F1F5F9]">
-                      {mem.title}
-                    </p>
-                    <p className="mt-0.5 truncate text-xs text-[#94A3B8]">
-                      <span className="font-mono-tabular">{mem.shortDate}</span> • {mem.shortLocation}
-                    </p>
-                  </div>
-
-                  <div className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#252A31] border border-[#334155]/70 px-2.5 py-1">
-                    <Star className="h-3.5 w-3.5 fill-[#F59E0B] text-[#F59E0B]" />
-                    <span className="font-mono-tabular text-xs font-semibold text-[#F1F5F9]">
-                      {mem.rating.toFixed(1)}
-                    </span>
-                  </div>
-                </Link>
-              ))}
-            </div>
-          )}
-        </section>
-
-        {/* Live Discovery / Trending Feed */}
-        <section aria-labelledby="trending-heading" className="space-y-3">
-          <div className="flex items-center justify-between">
-            <h2
-              id="trending-heading"
-              className="font-display text-[19px] leading-[24px] text-[#F1F5F9]"
-            >
-              Discover Live
-            </h2>
-            <Link
-              to="/search"
-              className="inline-flex items-center gap-1 text-xs font-semibold text-[#FFC174] hover:text-[#F59E0B] transition"
-            >
-              <Search className="h-3 w-3" />
-              Search all
-            </Link>
-          </div>
-
-          <div className="flex items-center gap-4 overflow-x-auto no-scrollbar pb-0.5">
-            {DISCOVER_TABS.map((tab) => {
-              const isActive = activeTab === tab;
-              return (
-                <button
-                  key={tab}
-                  type="button"
-                  onClick={() => setActiveTab(tab)}
-                  className={`relative shrink-0 pb-1.5 text-xs font-semibold transition-colors ${
-                    isActive
-                      ? 'text-[#F1F5F9]'
-                      : 'text-[#64748B] hover:text-[#CBD5E1]'
-                  }`}
-                >
-                  {tab}
-                  {isActive && (
-                    <span className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-[#F59E0B]" />
-                  )}
-                </button>
-              );
-            })}
-          </div>
-
-          {loadingTrending ? (
-            <div className="grid grid-cols-2 gap-3">
-              {[0, 1, 2, 3].map((i) => (
-                <div
-                  key={i}
-                  className="aspect-[3/4] rounded-2xl bg-[#171C22] border border-[#334155]/40 animate-pulse"
-                />
-              ))}
-            </div>
-          ) : discoverCards.length === 0 ? (
-            <div className="rounded-2xl bg-[#171C22] border border-[#334155]/60 p-6 text-center">
-              <p className="text-sm font-medium text-[#CBD5E1]">
-                Tap Search to explore movies, TV shows, and anime.
-              </p>
-            </div>
-          ) : (
-            <div className="grid grid-cols-2 gap-3">
-              {discoverCards.map((card) => {
-                const targetTo =
-                  card.mediaType === 'movie'
-                    ? `/movie/${card.id}`
-                    : `/episode-guide/${card.id}`;
-                return (
-                  <Link
-                    key={card.id}
-                    to={targetTo}
-                    className="group relative aspect-[3/4] overflow-hidden rounded-2xl border border-[#334155]/60 bg-[#171C22]"
-                  >
-                    <MediaImage
-                      src={card.posterUrl}
-                      alt={card.title}
-                      className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                    />
-                    <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0A0F14] via-[#0A0F14]/35 to-transparent" />
-
-                    <div className="absolute top-2.5 left-2.5">
-                      {card.hasPlotGuide ? (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-[#064E3B]/90 border border-[#10B981]/50 px-2.5 py-0.5 text-[10px] font-semibold text-[#A7F3D0] backdrop-blur-md">
-                          <Zap className="h-2.5 w-2.5 fill-current" />
-                          Plot Guide
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-[#0A0F14]/80 border border-[#334155]/70 px-2.5 py-0.5 font-mono-tabular text-[10px] font-semibold text-[#F1F5F9] backdrop-blur-md">
-                          <Star className="h-2.5 w-2.5 fill-[#F59E0B] text-[#F59E0B]" />
-                          {card.rating.toFixed(1)}
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="absolute inset-x-3 bottom-3">
-                      <p className="truncate font-display text-[15px] leading-tight text-[#F1F5F9]">
-                        {card.title}
-                      </p>
-                      <p className="mt-0.5 truncate text-[11px] text-[#CBD5E1]/85">
-                        {card.subtitle}
-                      </p>
-                    </div>
-                  </Link>
-                );
-              })}
-            </div>
-          )}
-        </section>
+            <button className="ui-button" onClick={() => navigate('/add-movie')}>
+              <Plus size={17} /> Add Movie
+            </button>
+          </header>
+        )}
+        {!isGuest && active ? <PersonalDashboard /> : <GettingStarted guest={isGuest} />}
       </div>
     </MobileShell>
   );

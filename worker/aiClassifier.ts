@@ -185,7 +185,8 @@ async function classifyChunk(
     };
     const items = parsed.episodes ?? [];
     return items
-      .filter((i) => typeof i.ep === 'number' && Number.isFinite(i.ep))
+      .filter((i) => chunk.some(ep => ep.episodeNumber === i.ep) &&
+        VALID_TYPES.has(i.classification as EpisodeClassification))
       .map((i) => ({
         ep: Number(i.ep),
         classification: normalizeClassification(i.classification),
@@ -256,25 +257,15 @@ export async function classifySeriesEpisodesWithAi(
   env: Env,
   series: SeriesItem,
   forceRefresh = false,
-): Promise<{
-  series: SeriesItem;
-  aiVerified: boolean;
-  aiModel: string | null;
-}> {
-  if (!env.AI && !env.GEMINI_API_KEY) {
-    return { series, aiVerified: false, aiModel: null };
-  }
-
+  cacheOnly = false,
+) {
   const cached = forceRefresh
     ? new Map<number, AiEpisodeVerdict>()
     : await getCachedAiVerdicts(env.DB, series.id);
 
   const missing = series.episodes.filter((ep) => !cached.has(ep.episodeNumber));
 
-  let usedModel: string | null =
-    cached.size > 0 ? (Array.from(cached.values())[0]?.model ?? null) : null;
-
-  if (missing.length > 0) {
+  if (missing.length > 0 && !cacheOnly && (env.AI || env.GEMINI_API_KEY)) {
     // Process in chunks of 20 episodes in parallel for accuracy + speed
     const chunkSize = 20;
     const chunks: EpisodeItem[][] = [];
@@ -288,7 +279,6 @@ export async function classifySeriesEpisodesWithAi(
     const freshVerdicts = chunkResults.flat();
 
     if (freshVerdicts.length > 0) {
-      usedModel = freshVerdicts[0].model;
       for (const v of freshVerdicts) {
         cached.set(v.ep, v);
       }
@@ -296,15 +286,14 @@ export async function classifySeriesEpisodesWithAi(
     }
   }
 
-  if (cached.size === 0) {
-    return { series, aiVerified: false, aiModel: null };
-  }
-
-  const mergedSeries = applyAiOverlayToSeries(series, cached);
+  // Ignore verdicts from a different page when reporting coverage.
+  const covered = series.episodes.filter(ep => cached.has(ep.episodeNumber));
+  const complete = covered.length > 0 && covered.length === series.episodes.length;
   return {
-    series: mergedSeries,
-    aiVerified: true,
-    aiModel: usedModel,
+    series: covered.length ? applyAiOverlayToSeries(series, cached) : series,
+    aiVerified: complete,
+    aiVerifiedCount: covered.length,
+    aiModel: covered.length ? cached.get(covered[0].episodeNumber)?.model ?? null : null,
   };
 }
 
@@ -338,18 +327,14 @@ export function applyAiOverlayToSeries(
     else recap += 1;
   }
 
-  // If all episodes on this page were classified, update counts accurately
-  const counts =
-    series.episodes.length >= series.totalEpisodes || verdicts.size >= updatedEpisodes.length
-      ? { canon, filler, mixed, recap }
-      : series.counts;
-
+  const counts = { canon, filler, mixed, recap };
+  const complete = updatedEpisodes.every(ep => verdicts.has(ep.episodeNumber));
   return {
     ...series,
     counts,
     nextCueLabel:
       counts.filler === 0 && counts.mixed === 0 && counts.recap === 0
-        ? '100% Plot (AI Verified)'
+        ? complete ? '100% Plot (AI Verified)' : 'All Plot'
         : `${counts.canon} Plot • ${counts.filler} Filler`,
     episodes: updatedEpisodes,
   };

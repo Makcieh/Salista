@@ -18,6 +18,10 @@ export interface ApiResult<T> {
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
 
+export function mediaUrl(src: string, base = API_BASE) {
+  return src.startsWith('/api/photos/') ? base + src : src;
+}
+
 async function request<T>(
   path: string,
   init?: RequestInit,
@@ -25,6 +29,7 @@ async function request<T>(
   const url = `${API_BASE}${path}`;
   try {
     const res = await fetch(url, {
+      signal: AbortSignal.timeout?.(30000),
       credentials: API_BASE ? 'include' : 'same-origin',
       headers: {
         'Content-Type': 'application/json',
@@ -61,6 +66,11 @@ async function request<T>(
       error: 'Could not reach Cloudflare Workers API',
     };
   }
+}
+
+export function localWatchTime() {
+  const now = new Date();
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 }
 
 export const salistaApi = {
@@ -135,15 +145,11 @@ export const salistaApi = {
   signOut: () =>
     request<{ ok: boolean }>('/api/auth/signout', { method: 'POST' }),
 
-  forgotPassword: (email: string) =>
-    request<{ ok: boolean; message: string }>('/api/auth/forgot-password', {
-      method: 'POST',
-      body: JSON.stringify({ email }),
-    }),
-
   // User Data Mutations
   addScreening: (payload: {
     mediaId?: string;
+    watchlistId?: string;
+    requestId?: string;
     title: string;
     mediaType: MediaType;
     releaseYear: string;
@@ -155,7 +161,7 @@ export const salistaApi = {
     backdropUrl?: string;
     synopsis?: string;
     overallRating?: number;
-    watchedAtLabel: string;
+    watchedLocal: string;
     location: string;
     note: string;
   }) =>
@@ -186,7 +192,7 @@ export const salistaApi = {
       `/api/movies/${encodeURIComponent(movieId)}/photo`,
       {
         method: 'PATCH',
-        body: JSON.stringify({ photoUrl, movie }),
+        body: JSON.stringify({ photoUrl, movie, watchedLocal: localWatchTime() }),
       },
     ),
 
@@ -205,14 +211,14 @@ export const salistaApi = {
       `/api/series/${encodeURIComponent(seriesId)}/episodes/${encodeURIComponent(episodeId)}/toggle`,
       {
         method: 'PATCH',
-        body: JSON.stringify(series ? { series } : {}),
+        body: JSON.stringify({ series, watchedLocal: localWatchTime() }),
       },
     ),
 
   toggleSeriesStatus: (seriesId: string) =>
     request<{ state: SalistaState }>(
       `/api/series/${encodeURIComponent(seriesId)}/status`,
-      { method: 'PATCH' },
+      { method: 'PATCH', body: JSON.stringify({ watchedLocal: localWatchTime() }) },
     ),
 
   removeSeries: (seriesId: string) =>
@@ -225,6 +231,12 @@ export const salistaApi = {
     request<{ state: SalistaState }>(
       `/api/movies/${encodeURIComponent(movieId)}`,
       { method: 'DELETE' },
+    ),
+
+  updateMemory: (memoryId: string, changes: { rating: number; note: string; photoUrl?: string }) =>
+    request<{ state: SalistaState }>(
+      `/api/memories/${encodeURIComponent(memoryId)}`,
+      { method: 'PATCH', body: JSON.stringify(changes) },
     ),
 
   removeMemory: (memoryId: string) =>

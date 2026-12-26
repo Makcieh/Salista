@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Eye, EyeOff, Lock, Mail, User } from 'lucide-react';
 import { BackButton } from '../components/BackButton';
 import { BrandPill } from '../components/BrandPill';
@@ -8,6 +8,7 @@ import { useSalista } from '../store/SalistaContext';
 
 export function SignUpPage() {
   const navigate = useNavigate();
+  const { state } = useLocation();
   const { signUp } = useSalista();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -26,7 +27,7 @@ export function SignUpPage() {
       setError(res.error || 'Could not create account.');
       return;
     }
-    navigate('/home');
+    navigate(state?.toured ? '/home' : '/onboarding', { replace: true });
   };
 
   return (
@@ -44,7 +45,7 @@ export function SignUpPage() {
               Create account
             </h1>
             <p className="mt-2 text-[14px] leading-[20px] text-[#94A3B8]">
-              Start your movie watch photo diary and episode progress.
+              Save your movie memories and track episodes across devices.
             </p>
           </div>
 

@@ -7,8 +7,8 @@ android {
         applicationId "com.salista.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode 2
+        versionName "0.9.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -43,6 +43,25 @@ dependencies {
 }
 
 apply from: 'capacitor.build.gradle'
+
+// The host test reads the synced web assets, which change independently of Java.
+tasks.withType(Test).configureEach {
+    inputs.dir(file('src/main/assets'))
+}
+
+def verifyReleaseApi = tasks.register('verifyReleaseApi') {
+    def config = file('src/main/assets/public/salista-api.json')
+    doLast {
+        def apiBase = config.exists() ? new groovy.json.JsonSlurper().parse(config).apiBase : ''
+        def api = new URI(apiBase)
+        if (api.scheme != 'https' || !api.host || api.host in ['localhost', '127.0.0.1', '[::1]']) {
+            throw new GradleException('Set VITE_API_BASE_URL to an HTTPS API endpoint and rerun npm run cap:sync before release.')
+        }
+    }
+}
+tasks.matching { it.name == 'preReleaseBuild' }.configureEach {
+    dependsOn(verifyReleaseApi)
+}
 
 try {
     def servicesJSON = file('google-services.json')

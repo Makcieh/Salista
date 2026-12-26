@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Camera, MapPin, Star, Trash2 } from 'lucide-react';
+import { memoryPath } from '../utils/diary';
 import { BackButton } from '../components/BackButton';
 import { MediaImage } from '../components/MediaImage';
 import { MobileShell } from '../components/MobileShell';
@@ -12,13 +13,12 @@ export function TimelinePage() {
   const [selectedMonth, setSelectedMonth] = useState<string>('All Memories');
 
   const months = useMemo(() => {
-    const unique = Array.from(new Set(state.memories.map((m) => m.monthKey)));
+    const unique = Array.from(new Set(state.memories.filter((m) => m.photoUrl).map((m) => m.monthKey)));
     return ['All Memories', ...unique];
   }, [state.memories]);
 
   const filtered = useMemo(() => {
-    if (selectedMonth === 'All Memories') return state.memories;
-    return state.memories.filter((m) => m.monthKey === selectedMonth);
+    return state.memories.filter((m) => m.photoUrl && (selectedMonth === 'All Memories' || m.monthKey === selectedMonth));
   }, [state.memories, selectedMonth]);
 
   return (
@@ -101,10 +101,7 @@ export function TimelinePage() {
         ) : (
           <div className="space-y-4">
             {filtered.map((mem) => {
-              const targetUrl =
-                mem.mediaType === 'movie'
-                  ? `/movie/${mem.mediaId}`
-                  : `/episode-guide/${mem.mediaId}`;
+              const targetUrl = memoryPath(mem.id);
 
               return (
                 <article
@@ -113,7 +110,9 @@ export function TimelinePage() {
                 >
                   <button
                     type="button"
-                    onClick={() => removeMemory(mem.id)}
+                    onClick={() => {
+                      if (window.confirm('Delete this memory and its photo?')) void removeMemory(mem.id);
+                    }}
                     aria-label={`Delete memory for ${mem.title}`}
                     title="Delete watch memory"
                     className="absolute left-3 top-3 z-20 flex h-8 w-8 items-center justify-center rounded-full bg-[#0A0F14]/80 border border-white/15 text-[#CBD5E1] hover:text-[#FFB4AB] backdrop-blur-md transition active:scale-95"
@@ -127,18 +126,19 @@ export function TimelinePage() {
                         alt={mem.title}
                         className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                       />
-                      <div className="absolute right-3 top-3 inline-flex items-center gap-1 rounded-full bg-[#0A0F14]/80 border border-white/15 px-2.5 py-1 font-mono-tabular text-xs font-semibold text-[#FFC174] backdrop-blur-md">
+                      {mem.rating > 0 && <div className="absolute right-3 top-3 inline-flex items-center gap-1 rounded-full bg-[#0A0F14]/80 border border-white/15 px-2.5 py-1 font-mono-tabular text-xs font-semibold text-[#FFC174] backdrop-blur-md">
                         <Star className="h-3.5 w-3.5 fill-[#F59E0B] text-[#F59E0B]" />
                         {mem.rating.toFixed(1)}
-                      </div>
+                      </div>}
                     </div>
 
                     <div className="p-4 space-y-2">
                       <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#FFC174]">
-                        <MapPin className="h-3.5 w-3.5 shrink-0 text-[#F59E0B]" />
                         <span className="font-mono-tabular">{mem.watchedAtLabel}</span>
-                        <span>•</span>
-                        <span className="truncate">{mem.location}</span>
+                        {mem.location && <>
+                          <MapPin className="h-3.5 w-3.5 shrink-0 text-[#F59E0B]" />
+                          <span className="truncate">{mem.location}</span>
+                        </>}
                       </div>
 
                       <h2 className="font-display text-[18px] leading-snug text-[#F1F5F9] group-hover:text-[#FFC174] transition">
@@ -146,9 +146,9 @@ export function TimelinePage() {
                         {mem.subtitle ? ` • ${mem.subtitle}` : ''}
                       </h2>
 
-                      <p className="text-[13px] leading-[20px] text-[#CBD5E1] italic">
+                      {mem.note && <p className="text-[13px] leading-[20px] text-[#CBD5E1] italic">
                         “{mem.note}”
-                      </p>
+                      </p>}
                     </div>
                   </Link>
                 </article>

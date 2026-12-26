@@ -14,7 +14,7 @@ import { BackButton } from '../components/BackButton';
 import { MediaImage } from '../components/MediaImage';
 import { MobileShell } from '../components/MobileShell';
 import { StarRating } from '../components/StarRating';
-import { salistaApi } from '../lib/api';
+import { localWatchTime, salistaApi } from '../lib/api';
 import { useSalista } from '../store/SalistaContext';
 import type { CatalogSearchItem, MediaType } from '../types/media';
 import { readAndCompressImage } from '../utils/imageUpload';
@@ -30,17 +30,23 @@ const BASE_GENRE_OPTIONS = [
   'Horror',
 ];
 
-function formatNowLabel(): string {
-  const d = new Date();
-  const datePart = d.toLocaleDateString('en-US', { month: 'short', day: '2-digit' });
-  const timePart = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-  return `${datePart} • ${timePart}`;
-}
-
 export function AddMoviePage() {
   const navigate = useNavigate();
+  const [imageError, setImageError] = useState('');
   const [searchParams] = useSearchParams();
   const { state, isGuest, addScreening } = useSalista();
+  const photoFirst = searchParams.get('photo') === '1';
+  const photoButton = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!photoFirst || isGuest) return;
+    const frame = requestAnimationFrame(() => {
+      photoButton.current?.focus({ preventScroll: true });
+      photoButton.current?.scrollIntoView({ block: 'center' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [photoFirst, isGuest]);
+
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const initialType = (searchParams.get('type') as MediaType) || 'movie';
@@ -61,8 +67,9 @@ export function AddMoviePage() {
   const [backdropUrl, setBackdropUrl] = useState<string>(initialPoster);
   const [synopsis, setSynopsis] = useState<string>('');
   const [overallRating, setOverallRating] = useState<number | undefined>(undefined);
+  const [reading, setReading] = useState(false);
   const [photoUrl, setPhotoUrl] = useState<string>('');
-  const [watchedAt, setWatchedAt] = useState<string>(formatNowLabel);
+  const [watchedAt, setWatchedAt] = useState<string>(localWatchTime);
   const [location, setLocation] = useState('');
   const [note, setNote] = useState('');
 
@@ -72,6 +79,7 @@ export function AddMoviePage() {
   const [enriching, setEnriching] = useState(false);
   const [autoFilled, setAutoFilled] = useState(false);
   const [showSuggestions, setShowSuggestions] = useState(false);
+  const lastSubmission = useRef<{ contents: string; id: string } | null>(null);
   const [saving, setSaving] = useState(false);
 
   const genreChipOptions = useMemo(() => {
@@ -134,18 +142,18 @@ export function AddMoviePage() {
   }, [title, showSuggestions]);
 
   const enrichSelectedItem = async (item: CatalogSearchItem) => {
-    let resolvedYear = item.year || '';
-    let resolvedRuntime =
+    const resolvedYear = item.year || '';
+    const resolvedRuntime =
       item.runtimeOrEps && item.runtimeOrEps !== 'Feature Film'
         ? item.runtimeOrEps
         : '';
-    let resolvedGenres = item.genres.filter(
+    const resolvedGenres = item.genres.filter(
       (g) => g && g.toLowerCase() !== 'movie' && g.toLowerCase() !== 'tv',
     );
-    let resolvedPoster = item.posterUrl;
-    let resolvedBackdrop = item.backdropUrl || item.posterUrl;
-    let resolvedSynopsis = item.synopsis || '';
-    let resolvedOverall = item.rating;
+    const resolvedPoster = item.posterUrl;
+    const resolvedBackdrop = item.backdropUrl || item.posterUrl;
+    const resolvedSynopsis = item.synopsis || '';
+    const resolvedOverall = item.rating;
 
     setMediaId(item.id);
     setTitle(item.title);
@@ -170,31 +178,24 @@ export function AddMoviePage() {
       if (res.ok && res.data?.movie) {
         const m = res.data.movie;
         if (m.releaseYear) {
-          resolvedYear = m.releaseYear;
           setReleaseYear(m.releaseYear);
         }
         if (m.runtime) {
-          resolvedRuntime = m.runtime;
           setRuntime(m.runtime);
         }
         if (m.genres?.length) {
-          resolvedGenres = m.genres;
           setGenres(m.genres);
         }
         if (m.posterUrl) {
-          resolvedPoster = m.posterUrl;
           setPosterUrl(m.posterUrl);
         }
         if (m.backdropUrl) {
-          resolvedBackdrop = m.backdropUrl;
           setBackdropUrl(m.backdropUrl);
         }
         if (m.synopsis) {
-          resolvedSynopsis = m.synopsis;
           setSynopsis(m.synopsis);
         }
         if (m.overallRating) {
-          resolvedOverall = m.overallRating;
           setOverallRating(m.overallRating);
         }
       }
@@ -207,47 +208,30 @@ export function AddMoviePage() {
       if (res.ok && res.data?.series) {
         const s = res.data.series;
         const seasonCount = res.data.seasons?.length ?? 1;
-        resolvedRuntime =
+        const runtimeLabel =
           s.totalEpisodes === 1
             ? item.runtimeOrEps || 'Movie'
             : seasonCount > 1
               ? `${s.totalEpisodes} Eps • ${seasonCount} Seasons`
               : `${s.totalEpisodes} Eps`;
-        setRuntime(resolvedRuntime);
+        setRuntime(runtimeLabel);
         if (s.posterUrl) {
-          resolvedPoster = s.posterUrl;
           setPosterUrl(s.posterUrl);
         }
         if (s.backdropUrl) {
-          resolvedBackdrop = s.backdropUrl;
           setBackdropUrl(s.backdropUrl);
         }
         if (s.overallRating) {
-          resolvedOverall = s.overallRating;
           setOverallRating(s.overallRating);
         }
         if (item.mediaType === 'anime' && !resolvedGenres.includes('Anime')) {
-          resolvedGenres = ['Anime', ...resolvedGenres].slice(0, 4);
-          setGenres(resolvedGenres);
+          setGenres(['Anime', ...resolvedGenres].slice(0, 4));
         }
       }
     }
 
     setAutoFilled(true);
     setEnriching(false);
-
-    return {
-      mediaId: item.id,
-      title: item.title,
-      mediaType: item.mediaType,
-      releaseYear: resolvedYear,
-      runtime: resolvedRuntime,
-      genres: resolvedGenres,
-      posterUrl: resolvedPoster,
-      backdropUrl: resolvedBackdrop,
-      synopsis: resolvedSynopsis,
-      overallRating: resolvedOverall,
-    };
   };
 
   const toggleGenre = (genre: string) => {
@@ -261,17 +245,23 @@ export function AddMoviePage() {
   const handleFilePick = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    setReading(true);
+    setImageError('');
+    e.target.value = '';
     try {
       const compressed = await readAndCompressImage(file);
       setPhotoUrl(compressed);
     } catch {
-      // Ignore error
+      setImageError('Could not read this photo. Choose another image.');
+    } finally {
+      setReading(false);
     }
   };
 
   const handleClearSelection = () => {
     setTitle('');
     setMediaId(undefined);
+    setMediaType(initialType);
     setReleaseYear('');
     setRuntime('');
     setGenres([]);
@@ -285,10 +275,12 @@ export function AddMoviePage() {
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!title.trim() || saving) return;
+    if (!title.trim() || saving || enriching || reading) return;
 
     setSaving(true);
-    let finalPayload = {
+    // Only a selected catalog match supplies an ID. Manual entries stay separate.
+    const payload = {
+      watchlistId: title === initialTitle && !mediaId ? searchParams.get('watchlistId') || undefined : undefined,
       mediaId,
       title,
       mediaType,
@@ -299,44 +291,20 @@ export function AddMoviePage() {
       backdropUrl,
       synopsis,
       overallRating,
-    };
-
-    // If user typed a title and pressed Save without clicking a dropdown item, auto-resolve the top live match!
-    if (!mediaId) {
-      let bestMatch = suggestions[0];
-      if (!bestMatch) {
-        const res = await salistaApi.searchCatalog(title.trim(), 'all');
-        if (res.ok && res.data?.results?.length) {
-          bestMatch = res.data.results[0];
-        }
-      }
-      if (bestMatch) {
-        const enriched = await enrichSelectedItem(bestMatch);
-        finalPayload = {
-          mediaId: enriched.mediaId,
-          title: enriched.title,
-          mediaType: enriched.mediaType,
-          releaseYear: enriched.releaseYear || String(new Date().getFullYear()),
-          runtime: enriched.runtime || '2h 00m',
-          genres: enriched.genres.length ? enriched.genres : ['Film'],
-          posterUrl: enriched.posterUrl,
-          backdropUrl: enriched.backdropUrl,
-          synopsis: enriched.synopsis,
-          overallRating: enriched.overallRating,
-        };
-      }
-    }
-
-    const savedId = addScreening({
-      ...finalPayload,
       rating,
       photoUrl,
-      watchedAtLabel: watchedAt,
-      location: location.trim() || 'Home',
+      watchedLocal: watchedAt,
+      location: state.user.saveWatchLocation ? location.trim() : '',
       note,
-    });
+    };
+    // Retry the same draft safely, but never claim an edited draft was already saved.
+    const contents = JSON.stringify(payload);
+    if (lastSubmission.current?.contents !== contents) {
+      lastSubmission.current = { contents, id: crypto.randomUUID() };
+    }
+    const savedId = await addScreening({ ...payload, requestId: lastSubmission.current.id });
     setSaving(false);
-    navigate(`/movie/${savedId}`);
+    if (savedId) navigate(`/movie/${encodeURIComponent(savedId)}`);
   };
 
   if (isGuest) {
@@ -388,7 +356,7 @@ export function AddMoviePage() {
           <BackButton />
           <div>
             <h1 className="font-display text-[22px] leading-tight text-[#F1F5F9]">
-              Save this screening
+              {photoFirst ? 'Capture a watch memory' : 'Save this screening'}
             </h1>
             <p className="text-xs text-[#94A3B8]">
               Search any movie, TV show, or anime and tap to auto-fill
@@ -425,9 +393,11 @@ export function AddMoviePage() {
                 id="movie-title"
                 type="text"
                 required
+                disabled={enriching || saving}
                 value={title}
                 onFocus={() => setShowSuggestions(true)}
                 onChange={(e) => {
+                  if (mediaId) handleClearSelection();
                   setTitle(e.target.value);
                   setMediaId(undefined);
                   setAutoFilled(false);
@@ -441,6 +411,7 @@ export function AddMoviePage() {
               ) : title ? (
                 <button
                   type="button"
+                  disabled={enriching || saving}
                   aria-label="Clear title"
                   onClick={handleClearSelection}
                   className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-0.5 text-[#94A3B8] hover:text-white"
@@ -610,16 +581,8 @@ export function AddMoviePage() {
           </div>
         </div>
 
-        {/* Your Rating Card */}
-        <div className="rounded-2xl bg-[#171C22] border border-[#334155]/65 p-4 flex items-center justify-between gap-3">
-          <div>
-            <p className="text-xs font-semibold text-[#CBD5E1]">Your Rating</p>
-            <p className="mt-1 font-mono-tabular text-lg font-semibold text-[#FFC174]">
-              {rating.toFixed(1)}{' '}
-              <span className="text-xs font-normal text-[#94A3B8]">/ 5.0</span>
-            </p>
-          </div>
-          <StarRating value={rating} onChange={setRating} size="lg" />
+        <div className="rounded-2xl bg-[#171C22] border border-[#334155]/65 p-4">
+          <StarRating value={rating} onChange={setRating} disabled={saving} />
         </div>
 
         {/* Watch-Time Photo Upload Card */}
@@ -640,6 +603,8 @@ export function AddMoviePage() {
             )}
           </div>
 
+          {imageError && <p role="alert" className="text-sm text-[#FFB4AB]">{imageError}</p>}
+
           <input
             ref={fileInputRef}
             type="file"
@@ -650,6 +615,8 @@ export function AddMoviePage() {
 
           <button
             type="button"
+            disabled={reading || saving}
+            ref={photoButton}
             onClick={() => fileInputRef.current?.click()}
             className="group relative block w-full aspect-[16/9] overflow-hidden rounded-xl border border-dashed border-[#475569] bg-[#0A0F14] text-left transition hover:border-[#F59E0B]"
           >
@@ -676,11 +643,7 @@ export function AddMoviePage() {
         </div>
 
         {/* When Watched & Location */}
-        <div
-          className={`grid gap-3 ${
-            state.user.saveWatchLocation ? 'grid-cols-2' : 'grid-cols-1'
-          }`}
-        >
+        <div className="grid gap-3">
           <div>
             <label
               htmlFor="when-watched"
@@ -692,7 +655,8 @@ export function AddMoviePage() {
               <Calendar className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#94A3B8]" />
               <input
                 id="when-watched"
-                type="text"
+                type="datetime-local"
+                required
                 value={watchedAt}
                 onChange={(e) => setWatchedAt(e.target.value)}
                 className="w-full rounded-xl bg-[#171C22] border border-[#334155] pl-9 pr-3 py-2.5 font-mono-tabular text-xs text-[#F1F5F9] focus:border-[#F59E0B] focus:outline-none"
@@ -743,7 +707,7 @@ export function AddMoviePage() {
 
         <button
           type="submit"
-          disabled={saving || enriching}
+          disabled={saving || enriching || reading}
           className="w-full rounded-full bg-[#F59E0B] py-3.5 text-[15px] font-semibold text-[#2A1700] shadow-[0_8px_24px_rgba(245,158,11,0.3)] transition-all duration-120 ease-out hover:bg-[#FFC174] active:scale-[0.98] disabled:opacity-60"
         >
           {saving ? 'Saving...' : 'Save Movie & Watch Photo'}

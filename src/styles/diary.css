@@ -1,0 +1,190 @@
+@layer components {
+  .diary-page {
+    padding: 22px clamp(16px, 4.6vw, 30px) 36px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .diary-header, .diary-intro, .diary-section, .tracker-actions, .tracker-summary,
+  .tracker-meta, .diary-score, .diary-section label, .tracker-memory, .diary-date {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .diary-header, .diary-intro, .diary-section, .tracker-actions { justify-content: space-between; }
+  .diary-header h1 { font-size: 1.95rem; }
+  .diary-header .ui-button { font-size: .86rem; padding-inline: 15px; }
+  .diary-page .media-filters { order: initial; gap: 6px; }
+  .diary-page .media-filters button { flex: 1 0 auto; min-height: 39px; padding-inline: 9px; }
+  .diary-intro h2, .tracker-card h2, .diary-empty h2, .diary-tile h3 {
+    font: 650 1.12rem/1.25 var(--font-sans);
+    letter-spacing: -.02em;
+  }
+  .diary-intro h2 { font-size: 1.25rem; }
+  .diary-intro p, .tracker-meta, .diary-tile > span, .diary-tile > p {
+    font-size: .85rem;
+    color: var(--color-muted);
+    margin-top: 5px;
+  }
+  .diary-section {
+    min-height: 40px;
+    color: var(--color-muted);
+    font-size: .85rem;
+  }
+  .diary-section h2 { font: 600 .95rem/1.4 var(--font-sans); color: var(--color-ink); }
+  .diary-section select { background-color: var(--color-canvas); padding-block: 10px; cursor: pointer; }
+  .diary-section svg { color: var(--color-accent); }
+  .diary-empty {
+    padding: 52px 20px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 12px;
+    border: 1px dashed #ffffff30;
+    border-radius: 22px;
+    background: linear-gradient(145deg, #1d2025, #12161d);
+  }
+  .diary-empty > svg { color: var(--color-accent); margin-bottom: 6px; }
+  .diary-empty p { color: var(--color-muted); font-size: .93rem; max-width: 32ch; }
+  .diary-empty .ui-button { margin-top: 8px; }
+  .tracker-tabs {
+    display: flex;
+    gap: 4px;
+    background: var(--color-panel);
+    border-radius: 16px;
+    padding: 4px;
+    border: 1px solid var(--color-line);
+  }
+  .tracker-tabs button {
+    flex: 1;
+    font-weight: 600;
+    font-size: .92rem;
+    color: var(--color-muted);
+    border-radius: 12px;
+    min-height: 44px;
+  }
+  .tracker-tabs [aria-pressed=true] {
+    color: var(--color-on-primary);
+    background: var(--color-accent);
+  }
+  .tracker-items { display: grid; gap: 14px; margin-top: -10px; }
+  .tracker-card {
+    border-radius: 20px;
+    background: var(--color-surface-low);
+    border: 1px solid var(--color-line);
+    padding: 14px 14px 0;
+    min-width: 0;
+  }
+  .tracker-summary { gap: 15px; margin-bottom: 13px; }
+  .tracker-summary:hover h2, .diary-tile:hover h3 { color: var(--color-accent); }
+  .tracker-poster {
+    width: clamp(66px, 19vw, 88px);
+    aspect-ratio: 2/3;
+    object-fit: cover;
+    border-radius: 12px;
+    flex: none;
+    background: var(--color-panel);
+  }
+  .tracker-type { color: #ffc65d; font-size: .77rem; font-weight: 600; }
+  .tracker-card h2 { margin-top: 5px; }
+  .tracker-meta { font-size: .8rem; }
+  .diary-score { gap: 4px; font-weight: 600; font-size: .83rem; color: var(--color-ink); }
+  .diary-score svg { color: var(--color-accent); fill: currentColor; }
+  .tracker-card progress {
+    display: block;
+    margin-top: 10px;
+    width: 100%;
+    height: 5px;
+    appearance: none;
+    background: #ffffff21;
+    border-radius: 5px;
+    overflow: hidden;
+    accent-color: #44d6ab;
+  }
+  .tracker-card progress::-webkit-progress-bar { background: transparent; }
+  .tracker-card progress::-webkit-progress-value { background: #44d6ab; }
+  .tracker-actions { border-top: 1px solid var(--color-line); min-height: 56px; }
+  .tracker-actions :is(.ui-button, .ui-link) { font-size: .82rem; }
+  .tracker-actions .ui-button { min-height: 38px; padding-inline: 12px; gap: 5px; background: #282e37; }
+  .tracker-actions .ui-icon { border: none; color: var(--color-muted); width: 36px; }
+  .tracker-actions .ui-icon:hover { color: #ffb4ab; }
+  .tracker-memory {
+    margin: 0 0 10px;
+    padding: 0 13px;
+    min-height: 44px;
+    border-radius: 12px;
+    font-size: .86rem;
+    font-weight: 600;
+    color: #ffcb72;
+    background: #ffaf1614;
+  }
+  .tracker-card div.tracker-memory { padding-block: 0; flex-wrap: wrap; }
+  .tracker-memory .ui-link { font-size: .8rem; color: inherit; }
+  .memory-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 22px 14px;
+    margin-top: 4px;
+  }
+  .diary-tile { min-width: 0; }
+  .diary-art, .memory-image {
+    isolation: isolate;
+    border-radius: 16px;
+    background: radial-gradient(ellipse at top left, #594123, #252932 55%, #151922);
+    overflow: hidden;
+    border: 1px solid var(--color-line);
+  }
+  .diary-art {
+    position: relative;
+    aspect-ratio: 4/5;
+    display: grid;
+    place-items: center;
+    color: #ffce77;
+  }
+  .diary-art img { position: absolute; inset: 0; transition: transform .28s; }
+  .diary-tile:hover img { transform: scale(1.04); }
+  .diary-art::after {
+    content: '';
+    position: absolute;
+    inset: 55% 0 0;
+    background: linear-gradient(transparent, #080a10e6);
+  }
+  .diary-date {
+    position: absolute;
+    bottom: 10px;
+    left: 12px;
+    color: white;
+    font-size: .82rem;
+    font-weight: 600;
+    z-index: 1;
+  }
+  .diary-art .diary-score {
+    position: absolute;
+    top: 9px;
+    right: 9px;
+    background: #080a10d9;
+    padding: 4px 8px;
+    border-radius: 8px;
+    font-size: .78rem;
+  }
+  .diary-tile h3 { font-size: 1rem; margin-top: 10px; }
+  .diary-tile > span { font-size: .78rem; color: #f6bf6a; }
+  .diary-tile > p { line-height: 1.4; }
+  .memory-detail { gap: 20px; }
+  .memory-detail > .diary-score { font-size: 1rem; }
+  @media (min-width: 580px) {
+    .memory-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  }
+  @media (max-width: 365px) {
+    .diary-page .media-filters button { padding-inline: 7px; font-size: .77rem; }
+    .tracker-actions { gap: 4px; }
+    .tracker-actions :is(.ui-button, .ui-link) { font-size: .76rem; }
+    .tracker-actions .ui-button { padding-inline: 9px; }
+    .tracker-actions .ui-link svg { display: none; }
+    .tracker-tabs button { font-size: .84rem; }
+    .diary-intro .ui-link { font-size: .8rem; }
+  }
+}

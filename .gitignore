@@ -6,3 +6,8 @@ dist-ssr
 .wrangler
 .dev.vars
 *.apk
+test-results/
+playwright-report/
+.env
+.env.*
+!.env.example

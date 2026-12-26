@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   Camera,
   MapPin,
@@ -12,6 +12,7 @@ import {
   Loader2,
   Trash2,
 } from 'lucide-react';
+import { memoryPath } from '../utils/diary';
 import { BackButton } from '../components/BackButton';
 import { MediaImage } from '../components/MediaImage';
 import { MobileShell } from '../components/MobileShell';
@@ -24,6 +25,8 @@ import { readAndCompressImage } from '../utils/imageUpload';
 export function MovieDetailPage() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
+  const [savingRating, setSavingRating] = useState(false);
+  const [imageError, setImageError] = useState('');
   const { state, updateMovieRating, updateWatchPhoto, addToWatchlist, removeMovie, requireAccount } = useSalista();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -61,19 +64,21 @@ export function MovieDetailPage() {
       }
     : catalogMovie;
 
-  const memory = state.memories.find((m) => m.mediaId === id);
-  const currentRating = movie?.userRating ?? memory?.rating ?? 0;
+  const memory = state.memories.find((m) => m.mediaId === id && m.completionPoster === undefined);
+  const currentRating = memory?.rating ?? movie?.userRating ?? 0;
 
   const handlePhotoChange = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file || !movie) return;
+    setImageError('');
+    e.target.value = '';
     try {
       const dataUrl = await readAndCompressImage(file);
-      updateWatchPhoto(movie.id, dataUrl, movie);
+      if (!await updateWatchPhoto(movie.id, dataUrl, movie)) return;
       setPhotoUpdatedToast(true);
       window.setTimeout(() => setPhotoUpdatedToast(false), 2600);
     } catch {
-      // Ignore invalid files
+      setImageError('Could not read this photo. Choose another image.');
     }
   };
 
@@ -154,10 +159,10 @@ export function MovieDetailPage() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
+                    onClick={async () => {
                       setShowMenu(false);
                       if (!requireAccount('save movies to your watchlist')) return;
-                      addToWatchlist({
+                      const saved = await addToWatchlist({
                         mediaId: movie.id,
                         title: movie.title,
                         mediaType: movie.mediaType,
@@ -165,7 +170,7 @@ export function MovieDetailPage() {
                         genre: `${movie.genres[0] ?? 'Film'} • ${movie.overallRating.toFixed(1)}`,
                         posterUrl: movie.posterUrl,
                       });
-                      navigate('/watchlist');
+                      if (saved) navigate('/watchlist');
                     }}
                     className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium text-[#F1F5F9] hover:bg-[#252A31]"
                   >
@@ -175,8 +180,9 @@ export function MovieDetailPage() {
                   {(localMovie || memory) && (
                     <button
                       type="button"
-                      onClick={() => {
-                        removeMovie(movie.id);
+                      onClick={async () => {
+                        if (!window.confirm('Remove ' + movie.title + ' from Watched and delete all its screening memories?')) return;
+                        if (!await removeMovie(movie.id)) return;
                         setShowMenu(false);
                         navigate('/home');
                       }}
@@ -284,12 +290,21 @@ export function MovieDetailPage() {
                   {memory?.watchedAtLabel ?? 'Not logged yet — rate or add a photo'}
                 </p>
               </div>
-              <StarRating
-                value={currentRating}
-                onChange={(r) => updateMovieRating(movie.id, r, movie)}
-                size="sm"
-              />
             </div>
+            <StarRating
+              key={movie.id}
+              value={currentRating}
+              autoSave
+              disabled={savingRating}
+              onChange={async rating => {
+                setSavingRating(true);
+                try {
+                  await updateMovieRating(movie.id, rating, movie);
+                } finally {
+                  setSavingRating(false);
+                }
+              }}
+            />
 
             {memory?.photoUrl && (
               <div className="relative aspect-[16/10] w-full overflow-hidden rounded-xl border border-[#334155]/70 bg-[#0A0F14]">
@@ -298,10 +313,12 @@ export function MovieDetailPage() {
                   alt={`Watch photo for ${movie.title}`}
                   className="h-full w-full object-cover"
                 />
-                <div className="absolute left-2.5 bottom-2.5 inline-flex items-center gap-1.5 rounded-full bg-[#0A0F14]/80 border border-white/15 px-3 py-1 text-[11px] font-medium text-[#F1F5F9] backdrop-blur-md">
-                  <MapPin className="h-3 w-3 text-[#F59E0B]" />
-                  {memory.location}
-                </div>
+                {memory.location && (
+                  <div className="absolute left-2.5 bottom-2.5 inline-flex items-center gap-1.5 rounded-full bg-[#0A0F14]/80 border border-white/15 px-3 py-1 text-[11px] font-medium text-[#F1F5F9] backdrop-blur-md">
+                    <MapPin className="h-3 w-3 text-[#F59E0B]" />
+                    {memory.location}
+                  </div>
+                )}
               </div>
             )}
 
@@ -310,6 +327,15 @@ export function MovieDetailPage() {
                 “{memory.note}”
               </p>
             )}
+
+            {memory && (
+              <div className="flex justify-between">
+                <Link to={memoryPath(memory.id)} className="ui-link">View memory</Link>
+                <Link to={logWatchUrl} className="ui-link"><Plus size={16} /> Log again</Link>
+              </div>
+            )}
+
+            {imageError && <p role="alert" className="text-sm text-[#FFB4AB]">{imageError}</p>}
 
             <input
               ref={fileInputRef}
@@ -349,9 +375,9 @@ export function MovieDetailPage() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
+                    onClick={async () => {
                       if (!requireAccount('save movies to your watchlist')) return;
-                      addToWatchlist({
+                      const saved = await addToWatchlist({
                         mediaId: movie.id,
                         title: movie.title,
                         mediaType: movie.mediaType,
@@ -359,7 +385,7 @@ export function MovieDetailPage() {
                         genre: `${movie.genres[0] ?? 'Film'} • ${movie.overallRating.toFixed(1)}`,
                         posterUrl: movie.posterUrl,
                       });
-                      navigate('/watchlist');
+                      if (saved) navigate('/watchlist');
                     }}
                     className="flex items-center justify-center gap-1.5 rounded-full bg-[#252A31] border border-[#334155] py-3 text-xs font-semibold text-[#F1F5F9] transition hover:bg-[#30353C]"
                   >

@@ -12,9 +12,11 @@ export interface CastMember {
 export interface WatchMemory {
   id: string;
   mediaId: string;
+  completionPoster?: string;
   title: string;
   subtitle?: string; // e.g., "S02 E11"
   mediaType: MediaType;
+  watchedLocal?: string;
   watchedAtLabel: string; // e.g., "Dec 12, 2026 • 8:15 PM"
   shortDate: string; // e.g., "Dec 12"
   monthKey: string; // e.g., "Dec 2026"
@@ -30,6 +32,7 @@ export interface MovieItem {
   id: string;
   title: string;
   mediaType: MediaType;
+  createdAt?: number;
   releaseDate: string;
   releaseYear: string;
   runtime: string;
@@ -71,6 +74,8 @@ export interface SeriesItem {
   status: 'watching' | 'watched';
   totalEpisodes: number;
   watchedEpisodes: number;
+  watchedThrough?: number;
+  completionMemoryId?: string;
   posterUrl: string;
   backdropUrl: string;
   nextCueLabel: string; // e.g., "Plot Ep Next" | "All Canon" | "E05 Filler"
@@ -152,6 +157,7 @@ export interface CatalogSeriesResponse {
   activeSeason: number;
   source: 'kitsu-afl' | 'kitsu' | 'anilist-afl' | 'anilist' | 'tvmaze';
   aiVerified?: boolean;
+  aiVerifiedCount?: number;
   aiModel?: string | null;
 }
 

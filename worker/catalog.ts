@@ -87,7 +87,9 @@ function slugifyAfl(title: string): string {
     .replace(/(^-|-$)/g, '');
 }
 
-async function fetchJson<T>(url: string, init?: RequestInit): Promise<T | null> {
+export class GuideUnavailable extends Error {}
+
+async function fetchJson<T>(url: string, init?: RequestInit, requiredGuide = false): Promise<T | null> {
   try {
     const res = await fetch(url, {
       ...init,
@@ -97,9 +99,11 @@ async function fetchJson<T>(url: string, init?: RequestInit): Promise<T | null> 
         ...(init?.headers ?? {}),
       },
     });
-    if (!res.ok) return null;
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error('Provider unavailable');
     return (await res.json()) as T;
   } catch {
+    if (requiredGuide) throw new GuideUnavailable();
     return null;
   }
 }
@@ -319,10 +323,12 @@ function extractRelatedAnimeId(
 
 async function fetchKitsuWithRelations(
   numericId: string,
+  requiredGuide = false,
 ): Promise<KitsuAnimeWithIncludes | null> {
   return fetchJson<KitsuAnimeWithIncludes>(
     `${KITSU_BASE}/anime/${encodeURIComponent(numericId)}?include=mediaRelationships.destination`,
     { headers: { Accept: 'application/vnd.api+json' } },
+    requiredGuide,
   );
 }
 
@@ -363,7 +369,7 @@ export async function getKitsuAnimeGuide(
   page = 1,
 ): Promise<CatalogSeriesResponse | null> {
   const numericId = kitsuId.replace(/^kitsu-/, '');
-  const detail = await fetchKitsuWithRelations(numericId);
+  const detail = await fetchKitsuWithRelations(numericId, true);
   const anime = detail?.data;
   if (!anime || !detail) return null;
 
@@ -435,9 +441,11 @@ export async function getKitsuAnimeGuide(
         };
       });
     } else {
-      const count = Math.min(a.episodeCount || 12, 50);
+      const total = a.episodeCount || 12;
+      const offset = (Math.min(page, Math.ceil(total / 20)) - 1) * 20;
+      const count = Math.min(total - offset, 20);
       allEpisodes = Array.from({ length: count }, (_, idx) => {
-        const epNum = idx + 1;
+        const epNum = offset + idx + 1;
         return {
           id: `kitsu-${numericId}-ep-${epNum}`,
           code: `EP ${String(epNum).padStart(2, '0')}`,
@@ -603,12 +611,13 @@ interface AniListMedia {
 async function queryAniList<T>(
   query: string,
   variables: Record<string, unknown>,
+  requiredGuide = false,
 ): Promise<T | null> {
   return fetchJson<T>(ANILIST_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ query, variables }),
-  });
+  }, requiredGuide);
 }
 
 function mapAniListToSearchItem(m: AniListMedia): CatalogSearchItem {
@@ -818,7 +827,7 @@ export async function getAniListAnimeGuide(
 
   const res = await queryAniList<{ data?: { Media?: AniListMedia } }>(gql, {
     id: numericId,
-  });
+  }, true);
   const media = res?.data?.Media;
   if (!media) return null;
 
@@ -1027,6 +1036,7 @@ export async function getTvMazeGuide(
   const numericId = tvmazeId.replace(/^tvmaze-/, '');
   const show = await fetchJson<TvMazeShow>(
     `${TVMAZE_BASE}/shows/${encodeURIComponent(numericId)}?embed=episodes`,
+    undefined, true,
   );
   if (!show) return null;
 

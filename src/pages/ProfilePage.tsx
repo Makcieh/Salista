@@ -4,6 +4,7 @@ import {
   Camera,
   Check,
   Coffee,
+  Compass,
   Loader2,
   LogOut,
   Moon,
@@ -13,6 +14,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
+import { version } from '../../package.json';
 import { BackButton } from '../components/BackButton';
 import { GuestBanner } from '../components/GuestBanner';
 import { MediaImage } from '../components/MediaImage';
@@ -41,6 +43,7 @@ type VibeSuggestion = CatalogSearchItem & { kicker: string; tagline: string };
 
 export function ProfilePage() {
   const navigate = useNavigate();
+  const [imageError, setImageError] = useState('');
   const { state, stats, isGuest, requireAccount, updateProfile, signOut } = useSalista();
   const avatarInputRef = useRef<HTMLInputElement>(null);
 
@@ -91,17 +94,19 @@ export function ProfilePage() {
   ) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    setImageError('');
+    e.target.value = '';
     try {
       const compressed = await readAndCompressImage(file, 480);
       if (directSave) {
-        await updateProfile({ avatarUrl: compressed });
+        if (!await updateProfile({ avatarUrl: compressed })) return;
         setSavedToast(true);
         window.setTimeout(() => setSavedToast(false), 2000);
       } else {
         setEditAvatar(compressed);
       }
     } catch {
-      // Ignore error
+      setImageError('Could not read this photo. Choose another image.');
     }
   };
 
@@ -109,21 +114,21 @@ export function ProfilePage() {
     e.preventDefault();
     if (!editName.trim() || savingProfile) return;
     setSavingProfile(true);
-    await updateProfile({
+    const saved = await updateProfile({
       name: editName.trim(),
       handle: editHandle.trim(),
       bio: editBio.trim(),
       avatarUrl: editAvatar,
     });
     setSavingProfile(false);
+    if (!saved) return;
     setEditing(false);
     setSavedToast(true);
     window.setTimeout(() => setSavedToast(false), 2200);
   };
 
   const handleSignOut = async () => {
-    await signOut();
-    navigate('/');
+    if (await signOut()) navigate('/');
   };
 
   const userInitial = (state.user.name || 'S').trim().charAt(0).toUpperCase();
@@ -153,6 +158,7 @@ export function ProfilePage() {
         )}
 
         {/* Hidden quick-change avatar input */}
+        {!editing && imageError && <p role="alert" className="text-sm text-[#FFB4AB]">{imageError}</p>}
         <input
           ref={avatarInputRef}
           type="file"
@@ -240,7 +246,7 @@ export function ProfilePage() {
 
           {/* 3-Column Live Stats Row */}
           <div className="grid grid-cols-3 text-center">
-            <Link to="/library" className="group">
+            <Link to="/tracker?tab=watched&type=movie" className="group">
               <p className="font-display text-[19px] leading-tight text-[#F1F5F9] font-mono-tabular group-hover:text-[#FFC174] transition">
                 {stats.watchedMoviesCount}
               </p>
@@ -426,6 +432,12 @@ export function ProfilePage() {
             </button>
           </div>
         </section>
+        <footer className="flex items-center justify-between">
+          <Link to="/onboarding" state={{ from: 'profile' }} className="ui-link gap-2">
+            <Compass size={18} /> Replay tour
+          </Link>
+          <span className="text-sm text-muted">Salista v{version}</span>
+        </footer>
       </div>
 
       {/* Edit Profile Sheet Modal */}
@@ -454,11 +466,12 @@ export function ProfilePage() {
               </button>
             </div>
 
+            {imageError && <p role="alert" className="text-sm text-[#FFB4AB]">{imageError}</p>}
             {/* Avatar Upload Preview */}
             <div className="flex items-center gap-3.5">
               <div className="h-16 w-16 shrink-0 overflow-hidden rounded-full ring-2 ring-[#F59E0B] bg-[#3B2E1F] flex items-center justify-center font-display text-xl text-[#FFC174]">
                 {editAvatar ? (
-                  <img
+                  <MediaImage
                     src={editAvatar}
                     alt="Profile preview"
                     className="h-full w-full object-cover"

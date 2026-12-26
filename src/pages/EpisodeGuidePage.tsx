@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   BookmarkCheck,
   BookmarkPlus,
@@ -11,6 +11,7 @@ import {
   Sparkles,
   Star,
 } from 'lucide-react';
+import { memoryPath } from '../utils/diary';
 import { BackButton } from '../components/BackButton';
 import { EpisodeBadge } from '../components/EpisodeBadge';
 import { MediaImage } from '../components/MediaImage';
@@ -43,6 +44,9 @@ function formatModelLabel(model?: string | null): string {
 export function EpisodeGuidePage() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const resumeEpisode = Number(params.get('resume'));
+  const resumePending = useRef(false);
   const { state, trackSeries, removeSeries, toggleEpisodeWatched, requireAccount } = useSalista();
 
   const [filter, setFilter] = useState<GuideFilter>(
@@ -54,15 +58,28 @@ export function EpisodeGuidePage() {
   const [lastVisiblePage, setLastVisiblePage] = useState(1);
   const [catalogSeries, setCatalogSeries] = useState<SeriesItem | null>(null);
   const [aiVerified, setAiVerified] = useState(false);
+  const [coverage, setCoverage] = useState(0);
+  const [source, setSource] = useState('');
   const [aiModel, setAiModel] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [aiRunning, setAiRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const trackedSeries = state.series.find((s) => s.id === id);
+  const completion = trackedSeries?.status === 'watched'
+    ? state.memories.find(m => m.id === trackedSeries.completionMemoryId) : undefined;
 
   useEffect(() => {
+    resumePending.current = Number.isSafeInteger(resumeEpisode) && resumeEpisode > 0;
     setSeasonParam(1);
+    setCatalogSeries(null);
+    setCoverage(0);
+    setAiVerified(false);
+    setSource('');
+    setSeasons([]);
+  }, [id, resumeEpisode]);
+
+  useEffect(() => {
     setFilter(state.user.autoHideFiller ? 'canon' : 'all');
   }, [id, state.user.autoHideFiller]);
 
@@ -77,11 +94,33 @@ export function EpisodeGuidePage() {
       if (!active) return;
       setLoading(false);
       if (res.ok && res.data?.series) {
+        // Use the provider's season sizes rather than assuming a fixed page length.
+        if (resumePending.current) {
+          resumePending.current = false;
+          let end = 0;
+          const parts = res.data.seasons?.filter((option) => option.seriesId === id) ?? [];
+          const pageSize = res.data.series.episodes.length;
+          // A franchise can have a separate series ID for each season and
+          // pagination inside that season, independent of its season list.
+          const targetPage = parts.length <= 1 && pageSize && res.data.hasNextPage
+            ? Math.min(Math.ceil(resumeEpisode / pageSize), res.data.lastVisiblePage)
+            : parts.find((part) => {
+                end += part.episodeCount;
+                return end >= resumeEpisode;
+              })?.seasonParam;
+          if (targetPage && targetPage !== seasonParam) {
+            setLoading(true);
+            setSeasonParam(targetPage);
+            return;
+          }
+        }
         setCatalogSeries(res.data.series);
         setSeasons(res.data.seasons ?? []);
         setHasNextPage(res.data.hasNextPage);
         setLastVisiblePage(res.data.lastVisiblePage);
         setAiVerified(Boolean(res.data.aiVerified));
+        setCoverage(res.data.aiVerifiedCount ?? 0);
+        setSource(res.data.source);
         setAiModel(res.data.aiModel ?? null);
       } else {
         setError(res.error || 'Could not load episodes from API.');
@@ -91,7 +130,7 @@ export function EpisodeGuidePage() {
     return () => {
       active = false;
     };
-  }, [id, seasonParam]);
+  }, [id, seasonParam, resumeEpisode]);
 
   const handleSelectSeason = (option: SeasonOption) => {
     if (loading || aiRunning) return;
@@ -114,6 +153,8 @@ export function EpisodeGuidePage() {
       setCatalogSeries(res.data.series);
       setSeasons(res.data.seasons ?? seasons);
       setAiVerified(Boolean(res.data.aiVerified));
+      setCoverage(res.data.aiVerifiedCount ?? 0);
+      setSource(res.data.source);
       setAiModel(res.data.aiModel ?? null);
     } else {
       setError(res.error || 'AI analysis failed. Please try again.');
@@ -122,24 +163,20 @@ export function EpisodeGuidePage() {
 
   // Merge live catalog episodes with user's D1 watched checkboxes
   const series: SeriesItem | null = useMemo(() => {
-    if (catalogSeries) {
-      const watchedIds = new Set(
-        (trackedSeries?.episodes ?? [])
-          .filter((ep) => ep.watched)
-          .map((ep) => ep.id),
-      );
+    if (catalogSeries?.id === id) {
+      const watched = new Map(trackedSeries?.episodes.map(ep => [ep.id, ep.watched]));
       return {
         ...catalogSeries,
         status: trackedSeries?.status ?? catalogSeries.status,
         watchedEpisodes: trackedSeries?.watchedEpisodes ?? 0,
         episodes: catalogSeries.episodes.map((ep) => ({
           ...ep,
-          watched: watchedIds.has(ep.id),
+          watched: watched.get(ep.id) ?? (ep.episodeNumber <= (trackedSeries?.watchedThrough ?? 0)),
         })),
       };
     }
     return trackedSeries ?? null;
-  }, [catalogSeries, trackedSeries]);
+  }, [catalogSeries, trackedSeries, id]);
 
   const visibleEpisodes = useMemo(() => {
     if (!series) return [];
@@ -306,6 +343,13 @@ export function EpisodeGuidePage() {
             </section>
           )}
 
+          {completion && (
+            <Link className="tracker-memory" to={memoryPath(completion.id)}>
+              <Check size={16} /> Finished · View memory
+              <ChevronRight size={16} className="ml-auto" />
+            </Link>
+          )}
+
           {/* Episode Checklist Summary Card + AI Controls */}
           <section className="rounded-2xl bg-[#171C22] border border-[#334155]/65 p-4 space-y-3.5">
             <div className="flex items-center justify-between gap-2">
@@ -330,7 +374,9 @@ export function EpisodeGuidePage() {
                     ? 'AI analyzing episodes...'
                     : aiVerified
                       ? formatModelLabel(aiModel)
-                      : 'AnimeFillerList Guide'}
+                      : coverage > 0
+                        ? `AI checked ${coverage}/${totalInSeason} episodes`
+                        : source.endsWith('-afl') ? 'AnimeFillerList Guide' : 'Episode guide'}
                 </span>
               </div>
 
@@ -489,6 +535,7 @@ export function EpisodeGuidePage() {
                 <button
                   key={ep.id}
                   type="button"
+                  aria-pressed={ep.watched}
                   onClick={() => toggleEpisodeWatched(series.id, ep.id, series)}
                   className={`w-full text-left rounded-2xl p-3.5 transition-all duration-150 flex items-start gap-3 ${
                     ep.watched

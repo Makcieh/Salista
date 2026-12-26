@@ -1,19 +1,22 @@
 {
   "name": "salista",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.9.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "dev:worker": "wrangler dev",
     "build": "tsc -b && vite build",
+    "test:browser": "playwright test",
+    "test": "node --test tests/phases.test.mjs",
+    "test:phase": "node tests/phases.test.mjs",
     "preview": "vite preview",
     "db:migrate:local": "wrangler d1 migrations apply salista-db --local",
     "db:migrate:remote": "wrangler d1 migrations apply salista-db --remote",
     "deploy": "npm run build && wrangler deploy",
-    "cap:sync": "npm run build && cap sync android",
+    "cap:sync": "npm run build -- --mode android && cap sync android",
     "android:open": "cap open android",
-    "android:apk": "powershell -NoProfile -Command \"$env:JAVA_HOME='C:\\Program Files\\Android\\Android Studio\\jbr'; $env:ANDROID_HOME=$env:LOCALAPPDATA+'\\Android\\Sdk'; npm.cmd run cap:sync; if ($LASTEXITCODE -eq 0) { Set-Location android; .\\gradlew.bat assembleDebug --no-daemon }\""
+    "android:apk": "powershell -NoProfile -File scripts/build-android.ps1"
   },
   "dependencies": {
     "@capacitor/android": "^7.2.0",
@@ -27,10 +30,13 @@
   "devDependencies": {
     "@capacitor/cli": "^7.2.0",
     "@cloudflare/workers-types": "^4.20250520.0",
+    "@playwright/test": "1.66.1",
     "@tailwindcss/vite": "^4.1.7",
     "@types/react": "^19.1.2",
     "@types/react-dom": "^19.1.2",
     "@vitejs/plugin-react": "^4.5.0",
+    "esbuild": "0.25.12",
+    "miniflare": "5.20261208.1",
     "tailwindcss": "^4.1.7",
     "typescript": "~5.8.3",
     "vite": "^6.3.5",

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { mediaUrl } from '../lib/api';
 import { Film } from 'lucide-react';
 
 interface MediaImageProps {
@@ -6,6 +7,9 @@ interface MediaImageProps {
   alt: string;
   className?: string;
   fallbackGradient?: string;
+  priority?: boolean;
+  fallbackSrc?: string;
+  detectPanorama?: boolean;
 }
 
 const FALLBACK_GRADIENTS = [
@@ -29,16 +33,23 @@ export function MediaImage({
   alt,
   className = '',
   fallbackGradient,
+  priority = false,
+  fallbackSrc,
+  detectPanorama,
 }: MediaImageProps) {
-  const [errored, setErrored] = useState(false);
+  const [failedSource, setFailedSource] = useState<string>();
+  const [panorama, setPanorama] = useState(false);
   const gradient =
     fallbackGradient ||
     FALLBACK_GRADIENTS[hashTitle(alt) % FALLBACK_GRADIENTS.length];
 
-  if (!src || errored) {
+  if (!src || failedSource === src) {
+    if (fallbackSrc && fallbackSrc !== src) {
+      return <MediaImage src={fallbackSrc} alt={alt} className={className} priority={priority} />;
+    }
     return (
       <div
-        role="img"
+        role={alt ? 'img' : 'presentation'}
         aria-label={alt}
         className={`flex flex-col items-center justify-center bg-gradient-to-br ${gradient} text-[#FFC174]/70 ${className}`}
       >
@@ -49,11 +60,15 @@ export function MediaImage({
 
   return (
     <img
-      src={src}
+      src={mediaUrl(src)}
       alt={alt}
-      loading="lazy"
-      onError={() => setErrored(true)}
-      className={className}
+      loading={priority ? 'eager' : 'lazy'}
+      fetchPriority={priority ? 'high' : 'auto'}
+      onError={() => setFailedSource(src)}
+      onLoad={detectPanorama ? ({ currentTarget }) => {
+        setPanorama(currentTarget.naturalWidth > currentTarget.naturalHeight * 2);
+      } : undefined}
+      className={panorama ? className + ' panorama' : className}
     />
   );
 }

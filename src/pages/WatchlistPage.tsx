@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Loader2, Plus, Search, Trash2, X } from 'lucide-react';
 import { BackButton } from '../components/BackButton';
 import { MediaImage } from '../components/MediaImage';
@@ -14,7 +14,15 @@ export function WatchlistPage() {
   const navigate = useNavigate();
   const { state, isGuest, requireAccount, addToWatchlist, removeFromWatchlist } = useSalista();
   const [filter, setFilter] = useState<QueueFilter>('All');
+  const [params, setParams] = useSearchParams();
   const [showAddModal, setShowAddModal] = useState(false);
+
+  useEffect(() => {
+    if (!isGuest && params.get('add') === '1') {
+      setShowAddModal(true);
+      setParams({}, { replace: true });
+    }
+  }, [isGuest, params, setParams]);
 
   const [newTitle, setNewTitle] = useState('');
   const [newType, setNewType] = useState<MediaType>('movie');
@@ -58,21 +66,25 @@ export function WatchlistPage() {
     });
   }, [state.watchlist, filter]);
 
-  const handleAdd = (e: FormEvent) => {
+  const [saving, setSaving] = useState(false);
+  const handleAdd = async (e: FormEvent) => {
     e.preventDefault();
-    if (!newTitle.trim()) return;
-    addToWatchlist({
+    if (!newTitle.trim() || saving) return;
+    setSaving(true);
+    const saved = await addToWatchlist({
       mediaId: selectedCatalog?.mediaType === 'movie' ? selectedCatalog.id : undefined,
       seriesId:
         selectedCatalog && selectedCatalog.mediaType !== 'movie'
           ? selectedCatalog.id
           : undefined,
       title: newTitle,
-      mediaType: newType,
+      mediaType: selectedCatalog?.mediaType ?? newType,
       runtimeOrEps: newMeta || (newType === 'movie' ? 'Movie' : 'Series'),
       genre: newGenre || 'Saved',
       posterUrl: selectedCatalog?.posterUrl || '',
     });
+    setSaving(false);
+    if (!saved) return;
     setNewTitle('');
     setNewMeta('');
     setNewGenre('');
@@ -86,7 +98,7 @@ export function WatchlistPage() {
       <div className="animate-salista-enter px-5 pt-5 pb-10 space-y-5">
         <header className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <BackButton to="/library" />
+            <BackButton to="/tracker" />
             <div>
               <h1 className="font-display text-[22px] leading-tight text-[#F1F5F9]">
                 Watchlist Queue
@@ -190,7 +202,7 @@ export function WatchlistPage() {
                             navigate(`/episode-guide/${item.seriesId}`);
                           } else {
                             navigate(
-                              `/add-movie?title=${encodeURIComponent(item.title)}&type=${item.mediaType}&poster=${encodeURIComponent(item.posterUrl)}`,
+                              `/add-movie?id=${encodeURIComponent(item.mediaId ?? '')}&watchlistId=${encodeURIComponent(item.id)}&title=${encodeURIComponent(item.title)}&type=${item.mediaType}&poster=${encodeURIComponent(item.posterUrl)}`,
                             );
                           }
                         }}
@@ -228,7 +240,7 @@ export function WatchlistPage() {
         >
           <form
             onSubmit={handleAdd}
-            className="animate-sheet-up w-full max-w-[372px] rounded-3xl bg-[#171C22] border border-[#334155] p-5 space-y-4 shadow-2xl"
+            className="animate-sheet-up max-h-[calc(100dvh-2rem)] overflow-y-auto w-full max-w-[372px] rounded-3xl bg-[#171C22] border border-[#334155] p-5 space-y-4 shadow-2xl"
           >
             <div className="flex items-center justify-between">
               <h2 className="font-display text-lg text-[#F1F5F9]">
@@ -270,6 +282,8 @@ export function WatchlistPage() {
                 <input
                   type="text"
                   required
+                  aria-label="Title to add"
+                  autoFocus
                   value={newTitle}
                   onChange={(e) => {
                     setNewTitle(e.target.value);
@@ -338,9 +352,10 @@ export function WatchlistPage() {
 
             <button
               type="submit"
+              disabled={saving}
               className="w-full rounded-full bg-[#F59E0B] py-3 text-sm font-semibold text-[#2A1700] hover:bg-[#FFC174] transition"
             >
-              Save to Queue
+              Add to watchlist
             </button>
           </form>
         </div>

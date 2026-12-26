@@ -1,256 +1,191 @@
-import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { ArrowUpDown, Check, RotateCcw, Search, Star, Trash2, Zap } from 'lucide-react';
+import { useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import {
+  ArrowUpDown, Bookmark, BookOpen, Check, ChevronRight, Film, Images,
+  Plus, RotateCcw, Search, Star, Trash2,
+} from 'lucide-react';
 import { MediaImage } from '../components/MediaImage';
 import { MobileShell } from '../components/MobileShell';
+import { titlePath } from '../components/MediaRail';
 import { useSalista } from '../store/SalistaContext';
+import { formatName, formats, memoryPath, watchedFilms, type WatchedFilm } from '../utils/diary';
+import type { SeriesItem } from '../types/media';
 
-type FormatFilter = 'All' | 'Anime' | 'TV Shows';
-type SortMode = 'Recent' | 'Top Rated' | 'A–Z';
+type Title = WatchedFilm | SeriesItem;
 
-const SORT_ORDER: SortMode[] = ['Recent', 'Top Rated', 'A–Z'];
+function score(item: Title, ratings: Map<string, number>) {
+  if (item.mediaType === 'movie') return (item.userRating ?? 0) * 2;
+  const personal = item.completionMemoryId && ratings.get(item.completionMemoryId);
+  return personal ? personal * 2 : item.overallRating;
+}
+
+function MovieCard({ movie }: { movie: WatchedFilm }) {
+  return (
+    <article className="tracker-card">
+      <Link className="tracker-summary" to={movie.path}>
+        <MediaImage src={movie.posterUrl} alt="" className="tracker-poster" />
+        <div className="min-w-0">
+          <p className="tracker-type">Movie {movie.releaseYear && ' · ' + movie.releaseYear}</p>
+          <h2>{movie.title}</h2>
+          <p className="tracker-meta">
+            {movie.userRating && <span className="diary-score"><Star size={14} /> {movie.userRating.toFixed(1)}/5</span>}
+            {movie.watchedDateShort && <span>{movie.watchedDateShort}</span>}
+          </p>
+        </div>
+        <ChevronRight className="ml-auto text-muted shrink-0" size={18} />
+      </Link>
+      {movie.latest && (
+        <div className="tracker-memory">
+          <Link to={memoryPath(movie.latest.id)} className="flex flex-1 items-center gap-2 min-h-11">
+            <Images size={16} /> View memory
+            {movie.viewings === 1 && <ChevronRight size={16} className="ml-auto" />}
+          </Link>
+          {movie.viewings > 1 && (
+            <Link className="ui-link" to={`/library?title=${encodeURIComponent(movie.id)}`}>
+              All {movie.viewings} viewings <ChevronRight size={15} />
+            </Link>
+          )}
+        </div>
+      )}
+    </article>
+  );
+}
+
+function ShowCard({ show, onStatus }: { show: SeriesItem; onStatus: (tab: SeriesItem['status']) => void }) {
+  const { state, toggleSeriesStatus, removeSeries } = useSalista();
+  const [busy, setBusy] = useState(false);
+  const finished = show.status === 'watched';
+  const memory = state.memories.find(m => m.id === show.completionMemoryId);
+  const percent = Math.round(100 * show.watchedEpisodes / Math.max(1, show.totalEpisodes));
+
+  async function toggle() {
+    if (finished && !window.confirm('Start a rewatch of ' + show.title + '? Episode checks will reset. Your memories will stay in Library.')) return;
+    setBusy(true);
+    const changed = await toggleSeriesStatus(show.id);
+    if (changed) onStatus(finished ? 'watching' : 'watched');
+    setBusy(false);
+  }
+
+  return (
+    <article className="tracker-card">
+      <Link className="tracker-summary" to={titlePath(show)}>
+        <MediaImage src={show.posterUrl} alt="" className="tracker-poster" />
+        <div className="min-w-0 flex-1">
+          <div className="flex justify-between items-center gap-2">
+            <p className="tracker-type truncate">{formatName[show.mediaType]} · {show.seasonLabel}</p>
+            <span className="diary-score"><Star size={13} /> {memory?.rating ? memory.rating.toFixed(1) + '/5' : show.overallRating.toFixed(1) + '/10'}</span>
+          </div>
+          <h2>{show.title}</h2>
+          <div className="tracker-meta justify-between">
+            <span>{show.watchedEpisodes} / {show.totalEpisodes} Eps</span>
+            <span className="text-emerald-300">{finished ? 'Completed' : percent + '%'}</span>
+          </div>
+          <progress aria-label="Series progress" value={percent} max={100} />
+        </div>
+      </Link>
+      {memory && (
+        <Link className="tracker-memory" to={memoryPath(memory.id)}>
+          <Images size={16} /> View memory <ChevronRight size={16} className="ml-auto" />
+        </Link>
+      )}
+      <div className="tracker-actions">
+        <Link to={titlePath(show)} aria-label="Open Plot Guide" className="ui-link">
+          <BookOpen size={16} /> Plot guide
+        </Link>
+        <button className="ui-button ml-auto" disabled={busy} onClick={toggle}>
+          {finished ? <RotateCcw size={15} /> : <Check size={16} />}
+          {finished ? 'Rewatch' : 'Mark Watched'}
+        </button>
+        <button className="ui-icon" aria-label={`Remove ${show.title} from list`} disabled={busy}
+          onClick={async () => {
+            if (!window.confirm('Remove ' + show.title + ' from Tracker? Your memories will stay in Library.')) return;
+            setBusy(true);
+            await removeSeries(show.id);
+            setBusy(false);
+          }}>
+          <Trash2 size={16} />
+        </button>
+      </div>
+    </article>
+  );
+}
 
 export function AnimeTrackerPage() {
-  const { state, toggleSeriesStatus, removeSeries } = useSalista();
-  const [statusTab, setStatusTab] = useState<'watching' | 'watched'>('watching');
-  const [formatFilter, setFormatFilter] = useState<FormatFilter>('All');
-  const [sortMode, setSortMode] = useState<SortMode>('Recent');
+  const { state, requireAccount } = useSalista();
+  const [params, setParams] = useSearchParams();
+  const [sort, setSort] = useState('Recent');
+  const films = watchedFilms(state);
+  const ratings = new Map(state.memories.map(memory => [memory.id, memory.rating]));
+  const watching = state.series.filter(show => show.status === 'watching');
+  const watched: Title[] = [...films, ...state.series.filter(show => show.status === 'watched')];
+  const type = formats.find(([key]) => key === params.get('type'))?.[0] ?? 'all';
+  const defaultToWatched = !params.has('tab') && !watching.length && watched.length > 0;
+  const tab = type === 'movie' || params.get('tab') === 'watched' || defaultToWatched ? 'watched' : 'watching';
+  const visible = (tab === 'watching' ? watching : watched)
+    .filter(item => type === 'all' || type === item.mediaType)
+    .sort((a, b) => sort === 'A–Z' ? a.title.localeCompare(b.title)
+      : sort === 'Top rated' ? score(b, ratings) - score(a, ratings) : b.updatedAt - a.updatedAt);
 
-  const watchingCount = state.series.filter((s) => s.status === 'watching').length;
-  const watchedCount = state.series.filter((s) => s.status === 'watched').length;
-
-  const cycleSort = () => {
-    setSortMode((prev) => {
-      const idx = SORT_ORDER.indexOf(prev);
-      return SORT_ORDER[(idx + 1) % SORT_ORDER.length];
-    });
-  };
-
-  const visibleSeries = useMemo(() => {
-    const list = state.series.filter((s) => {
-      const matchesStatus = s.status === statusTab;
-      const matchesFormat =
-        formatFilter === 'All' ||
-        (formatFilter === 'Anime' && s.mediaType === 'anime') ||
-        (formatFilter === 'TV Shows' && s.mediaType === 'series');
-      return matchesStatus && matchesFormat;
-    });
-
-    return [...list].sort((a, b) => {
-      if (sortMode === 'Top Rated') return b.rating - a.rating;
-      if (sortMode === 'A–Z') return a.title.localeCompare(b.title);
-      return b.updatedAt - a.updatedAt;
-    });
-  }, [state.series, statusTab, formatFilter, sortMode]);
+  function select(nextTab: string, nextType: string) {
+    setParams({ tab: nextTab, type: nextType }, { replace: true });
+  }
 
   return (
     <MobileShell showNav>
-      <div className="animate-salista-enter px-5 pt-6 space-y-5">
-        <header>
-          <h1 className="font-display text-[26px] leading-[32px] tracking-[-0.2px] text-[#F1F5F9]">
-            Series &amp; Anime
-          </h1>
-          <p className="mt-1 text-xs text-[#94A3B8]">
-            Track Plot vs. Filler progress across shows you watch.
-          </p>
+      <div className="diary-page">
+        <header className="diary-header">
+          <h1 className="ui-heading">Tracker</h1>
+          <Link to="/watchlist" className="ui-button">
+            <Bookmark size={16} /> Watchlist {state.watchlist.length || ''}
+          </Link>
         </header>
-
-        <div className="grid grid-cols-2 gap-1.5 rounded-full bg-[#171C22] border border-[#334155]/70 p-1">
-          <button
-            type="button"
-            onClick={() => setStatusTab('watching')}
-            className={`rounded-full py-2.5 text-xs font-semibold transition-all duration-120 ease-out ${
-              statusTab === 'watching'
-                ? 'bg-[#F59E0B] text-[#2A1700] shadow-sm'
-                : 'text-[#94A3B8] hover:text-[#F1F5F9]'
-            }`}
-          >
-            Watching ({watchingCount})
+        <div className="tracker-tabs" role="group" aria-label="Watch status">
+          <button aria-pressed={tab === 'watching'} onClick={() => select('watching', type === 'movie' ? 'all' : type)}>
+            Watching ({watching.length})
           </button>
-          <button
-            type="button"
-            onClick={() => setStatusTab('watched')}
-            className={`rounded-full py-2.5 text-xs font-semibold transition-all duration-120 ease-out ${
-              statusTab === 'watched'
-                ? 'bg-[#F59E0B] text-[#2A1700] shadow-sm'
-                : 'text-[#94A3B8] hover:text-[#F1F5F9]'
-            }`}
-          >
-            Watched ({watchedCount})
+          <button aria-pressed={tab === 'watched'} onClick={() => select('watched', type)}>
+            Watched ({watched.length})
           </button>
         </div>
-
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-            {(['All', 'Anime', 'TV Shows'] as FormatFilter[]).map((chip) => {
-              const active = formatFilter === chip;
-              return (
-                <button
-                  key={chip}
-                  type="button"
-                  onClick={() => setFormatFilter(chip)}
-                  className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
-                    active
-                      ? 'bg-[#3B2E1F] border border-[#F59E0B]/70 text-[#FFC174]'
-                      : 'bg-[#171C22] border border-[#334155]/75 text-[#CBD5E1] hover:bg-[#252A31]'
-                  }`}
-                >
-                  {chip}
-                </button>
-              );
-            })}
-          </div>
-
-          <button
-            type="button"
-            onClick={cycleSort}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#171C22] border border-[#334155]/75 px-3 py-1.5 text-xs font-medium text-[#CBD5E1] hover:border-[#FFC174]/50 hover:text-[#F1F5F9] transition"
-          >
-            <ArrowUpDown className="h-3.5 w-3.5 text-[#FFC174]" />
-            {sortMode}
-          </button>
+        <div className="media-filters" role="group" aria-label="Tracker format">
+          {formats.map(([key, label]) => (
+            <button key={key} aria-pressed={type === key}
+              onClick={() => select(key === 'movie' ? 'watched' : tab, key)}>{label}</button>
+          ))}
         </div>
-
-        {visibleSeries.length === 0 ? (
-          <div className="rounded-2xl bg-[#171C22] border border-[#334155]/60 p-8 text-center space-y-3">
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#064E3B] text-[#10B981]">
-              <Zap className="h-5 w-5 fill-current" />
+        {visible.length ? (
+          <>
+            <div className="diary-section">
+              <h2>{visible.length} {visible.length === 1 ? 'title' : 'titles'}</h2>
+              <label>
+                <ArrowUpDown size={14} />
+                <select aria-label="Sort titles" value={sort} onChange={e => setSort(e.target.value)}>
+                  <option>Recent</option><option>Top rated</option><option>A–Z</option>
+                </select>
+              </label>
             </div>
-            <div>
-              <p className="font-display text-base text-[#F1F5F9]">
-                {state.series.length === 0 ? 'No series tracked yet' : 'No shows in this filter'}
-              </p>
-              <p className="mt-1 text-xs text-[#94A3B8]">
-                Search any anime or TV show to check Plot vs. Filler episodes and tap Track Series.
-              </p>
+            <div className="tracker-items">
+              {visible.map(item => item.mediaType === 'movie'
+                ? <MovieCard key={'film-' + item.id} movie={item} />
+                : <ShowCard key={item.id} show={item} onStatus={status => select(status, type)} />)}
             </div>
-            <Link
-              to="/search?type=anime"
-              className="inline-flex items-center gap-1.5 rounded-full bg-[#F59E0B] px-5 py-2.5 text-xs font-semibold text-[#2A1700] hover:bg-[#FFC174] transition"
-            >
-              <Search className="h-3.5 w-3.5" />
-              Find Anime &amp; TV Shows
-            </Link>
-          </div>
+          </>
         ) : (
-          <div className="space-y-3">
-            {visibleSeries.map((show) => {
-              const pct = Math.round(
-                (show.watchedEpisodes / Math.max(1, show.totalEpisodes)) * 100,
-              );
-              const isAnime = show.mediaType === 'anime';
-              const isFillerNext = show.nextCueLabel.toLowerCase().includes('filler');
-
-              return (
-                <article
-                  key={show.id}
-                  className="rounded-2xl bg-[#171C22] border border-[#334155]/60 p-3 transition hover:border-[#475569]"
-                >
-                  <div className="flex gap-3">
-                    <Link
-                      to={`/episode-guide/${show.id}`}
-                      className="h-[92px] w-[64px] shrink-0 overflow-hidden rounded-xl bg-[#252A31]"
-                    >
-                      <MediaImage
-                        src={show.posterUrl}
-                        alt={show.title}
-                        className="h-full w-full object-cover"
-                      />
-                    </Link>
-
-                    <div className="min-w-0 flex-1 flex flex-col justify-between">
-                      <div>
-                        <div className="flex items-center justify-between gap-2">
-                          <span
-                            className={`text-[11px] font-semibold ${
-                              isAnime ? 'text-[#FFC174]' : 'text-[#8ED5FF]'
-                            }`}
-                          >
-                            {show.formatLabel} • {show.seasonLabel}
-                          </span>
-                          <span className="inline-flex items-center gap-1 font-mono-tabular text-xs font-semibold text-[#F1F5F9]">
-                            <Star className="h-3 w-3 fill-[#F59E0B] text-[#F59E0B]" />
-                            {show.overallRating.toFixed(1)}
-                          </span>
-                        </div>
-
-                        <Link
-                          to={`/episode-guide/${show.id}`}
-                          className="mt-0.5 block truncate font-display text-[16px] text-[#F1F5F9] hover:text-[#FFC174] transition"
-                        >
-                          {show.title}
-                        </Link>
-
-                        <div className="mt-1 flex items-center justify-between text-[11px]">
-                          <span className="font-mono-tabular text-[#CBD5E1]">
-                            {show.watchedEpisodes} / {show.totalEpisodes} Eps
-                          </span>
-                          <span
-                            className={`font-semibold ${
-                              isFillerNext ? 'text-[#94A3B8]' : 'text-[#10B981]'
-                            }`}
-                          >
-                            {show.nextCueLabel}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[#30353C]">
-                        <div
-                          className={`h-full rounded-full transition-all duration-300 ${
-                            isFillerNext ? 'bg-[#F59E0B]' : 'bg-[#10B981]'
-                          }`}
-                          style={{ width: `${pct}%` }}
-                        />
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="mt-3 flex items-center justify-between gap-2 border-t border-[#334155]/45 pt-2.5">
-                    <Link
-                      to={`/episode-guide/${show.id}`}
-                      className="text-xs font-semibold text-[#FFC174] hover:text-[#F59E0B] transition"
-                    >
-                      Open Plot Guide →
-                    </Link>
-
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => toggleSeriesStatus(show.id)}
-                        className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold transition active:scale-95 ${
-                          show.status === 'watching'
-                            ? 'bg-[#252A31] border border-[#334155] text-[#F1F5F9] hover:bg-[#30353C]'
-                            : 'bg-[#3B2E1F] border border-[#F59E0B]/40 text-[#FFC174] hover:bg-[#F59E0B] hover:text-[#2A1700]'
-                        }`}
-                      >
-                        {show.status === 'watching' ? (
-                          <>
-                            <Check className="h-3 w-3 text-[#10B981]" />
-                            Mark Watched
-                          </>
-                        ) : (
-                          <>
-                            <RotateCcw className="h-3 w-3" />
-                            Rewatch
-                          </>
-                        )}
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => removeSeries(show.id)}
-                        aria-label={`Remove ${show.title} from list`}
-                        title={`Remove ${show.title}`}
-                        className="flex h-7 w-7 items-center justify-center rounded-full bg-[#252A31] border border-[#334155] text-[#94A3B8] hover:border-[#FFB4AB]/50 hover:text-[#FFB4AB] transition active:scale-95"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                </article>
-              );
-            })}
+          <div className="diary-empty">
+            <Film size={32} />
+            <h2>{tab === 'watching' ? 'Nothing in progress' : type === 'movie' ? 'No movies watched yet' : 'No watched titles yet'}</h2>
+            <p>{tab === 'watching' ? 'Find a series or anime and track it from the episode guide.'
+              : type === 'movie' ? 'Log a movie memory to see it here.'
+              : 'Movies appear here when you log them. Shows move here when you finish them.'}</p>
+            {tab === 'watched' && (type === 'movie' || type === 'all') ? (
+              <Link className="ui-button ui-primary" to="/add-movie" onClick={e => {
+                if (!requireAccount('log movies')) e.preventDefault();
+              }}><Plus size={17} /> Log a movie</Link>
+            ) : (
+              <Link className="ui-button ui-primary" to={type === 'all' ? '/search?track=1' : '/search?type=' + type}>
+                <Search size={16} /> Find a show
+              </Link>
+            )}
           </div>
         )}
       </div>
