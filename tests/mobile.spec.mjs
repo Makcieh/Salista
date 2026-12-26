@@ -621,3 +621,25 @@ test('New viewers can skip onboarding and replay from Profile without repeating 
   await page.getByRole('button',{name:'Back to profile'}).click();
   await expect(page).toHaveURL(/\/profile$/);
 });
+
+test('Welcome uses the full desktop width and stacks on phones', async ({page}) => {
+  await withCatalog(page, true);
+  await page.goto('/');
+  const title = page.getByRole('heading', {level:1});
+  await expect(page.locator('.welcome-art img')).toHaveCount(9);
+  for (const [width,height] of [[1920,935],[1366,768],[768,1024],[390,844],[320,568]]) {
+    await page.setViewportSize({width,height});
+    const art = await page.locator('.welcome-art').boundingBox();
+    const copy = await title.boundingBox();
+    if (width >= 768) {
+      expect(art.width).toBeGreaterThan(width / 2);
+      expect(copy.x).toBeLessThan(width / 5);
+    } else {
+      expect(copy.y).toBeGreaterThan(art.height);
+    }
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
+    await expect(page.getByRole('button',{name:'Explore as guest'})).toBeInViewport({ratio:.95});
+  }
+  await page.getByRole('button',{name:'Get Started'}).click();
+  await expect(page).toHaveURL(/\/signup$/);
+});
